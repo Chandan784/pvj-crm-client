@@ -1638,6 +1638,37 @@ a {
   transform: translateY(-3px);
   box-shadow: 0 10px 24px #203d6617;
 }
+.quotation-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.quotation-lead-context {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 8px;
+  margin: 12px 16px 0;
+  padding: 10px 12px;
+  border: 1px solid #dfe7f2;
+  border-radius: 10px;
+  background: #f7faff;
+  font-size: 11px;
+}
+.quotation-lead-context span {
+  color: #8b99aa;
+}
+.quotation-lead-context b {
+  color: #2f3e53;
+}
+.quotation-lead-context select {
+  grid-column: 1 / -1;
+  min-height: 34px;
+  border: 1px solid #dce5ef;
+  border-radius: 8px;
+  background: #fff;
+  padding: 6px 8px;
+}
 .modal-form label {
   display: grid;
   gap: 6px;

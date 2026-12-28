@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ChevronDown,
   Plus,
@@ -12,9 +12,50 @@ import {
   Map,
   Users,
   ListChecks,
+  Send,
+  Save,
 } from "lucide-react";
 import { Header } from "@/components/layout/Header";
 import { Button } from "@/components/ui/Button";
+import { toast } from "sonner";
+
+interface ApiDestination {
+  id: number;
+  country: string;
+  state: string;
+  slug: string;
+  bannerImage?: string;
+}
+
+interface ApiPackage {
+  id: number;
+  destination_id: number;
+  packageId?: string;
+  title: string;
+  duration?: string;
+  startingFrom?: string;
+  thumbnail?: string;
+  inclusions?: string[];
+  exclusions?: string[];
+  itinerary?: unknown[];
+}
+
+interface ApiPackageDetail {
+  package_id?: number;
+  overview?: string;
+  inclusions?: string[];
+  exclusions?: string[];
+  itinerary?: Array<{
+    day?: string;
+    title?: string;
+    description?: string;
+    meals?: string;
+  }>;
+  startingFrom?: string;
+  duration?: string;
+  title?: string;
+  thumbnail?: string;
+}
 
 const dummyItinerary = [
   {
@@ -64,6 +105,16 @@ const defaultExclusions = [
 ];
 
 export default function QuotesPage() {
+  const [leadId, setLeadId] = useState("");
+  const [leadName, setLeadName] = useState("");
+  const [leadPhone, setLeadPhone] = useState("");
+  const [destinations, setDestinations] = useState<ApiDestination[]>([]);
+  const [packages, setPackages] = useState<ApiPackage[]>([]);
+  const [destinationId, setDestinationId] = useState("");
+  const [packageId, setPackageId] = useState("");
+  const [savedQuotations, setSavedQuotations] = useState<
+    Array<{ id: number; title?: string; status?: string; updated_at?: string }>
+  >([]);
   const [clientName, setClientName] = useState("Shivam Bajpai");
   const [destination, setDestination] = useState("Dubai");
   const [departureDate, setDepartureDate] = useState("2026-02-22");
@@ -86,6 +137,133 @@ export default function QuotesPage() {
     itinerary: true,
     fare: true,
   });
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      const params = new URLSearchParams(window.location.search);
+      setLeadId(params.get("leadId") ?? params.get("lead") ?? "");
+    });
+
+    Promise.all([
+      fetch("https://api.primevistajourney.com/api/destinations").catch(
+        () => null,
+      ),
+      fetch("https://api.primevistajourney.com/api/packages").catch(() => null),
+    ]).then(async ([destinationResponse, packageResponse]) => {
+      try {
+        const destinationData = destinationResponse?.ok
+          ? await destinationResponse.json()
+          : [];
+        setDestinations(Array.isArray(destinationData) ? destinationData : []);
+      } catch {
+        setDestinations([]);
+      }
+      try {
+        const packageData = packageResponse?.ok
+          ? await packageResponse.json()
+          : [];
+        setPackages(Array.isArray(packageData) ? packageData : []);
+      } catch {
+        setPackages([]);
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    if (!leadId) return;
+    fetch(
+      `https://api.primevistajourney.com/api/crm/leads/${leadId}/quotations`,
+    )
+      .then((response) => (response.ok ? response.json() : null))
+      .then((result) => {
+        if (result?.data) setSavedQuotations(result.data);
+      })
+      .catch(() => setSavedQuotations([]));
+    fetch(`https://api.primevistajourney.com/api/crm/leads/${leadId}`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((result) => {
+        const lead = result?.data ?? result;
+        if (lead?.name) {
+          setLeadName(lead.name);
+          setClientName(lead.name);
+        }
+        if (lead?.phone) setLeadPhone(String(lead.phone));
+      })
+      .catch(() => undefined);
+  }, [leadId]);
+
+  const filteredPackages = useMemo(
+    () =>
+      destinationId
+        ? packages.filter(
+            (item) => String(item.destination_id) === destinationId,
+          )
+        : packages,
+    [destinationId, packages],
+  );
+
+  const selectDestination = (id: string) => {
+    setDestinationId(id);
+    setPackageId("");
+    const selected = destinations.find((item) => String(item.id) === id);
+    if (selected) setDestination(selected.state || selected.country);
+  };
+
+  const selectPackage = async (id: string) => {
+    setPackageId(id);
+    const selected = packages.find((item) => String(item.id) === id);
+    if (!selected) return;
+    setHotel(selected.title);
+    if (selected.startingFrom)
+      setPackagePerAdult(Number(selected.startingFrom) || 0);
+    const durationMatch = selected.duration?.match(/(\d+)/);
+    if (durationMatch) setNights(Math.max(1, Number(durationMatch[1]) - 1));
+
+    const detailKey =
+      selected.packageId && /^\d+$/.test(selected.packageId)
+        ? selected.packageId
+        : String(selected.id);
+    try {
+      const response = await fetch(
+        `https://api.primevistajourney.com/api/package-details/${detailKey}`,
+      );
+      if (!response.ok) return;
+      const result = await response.json();
+      const detail: ApiPackageDetail | undefined = result?.data ?? result;
+      if (!detail) return;
+      if (Array.isArray(detail.inclusions)) setInclusions(detail.inclusions);
+      if (Array.isArray(detail.exclusions)) setExclusions(detail.exclusions);
+      if (Array.isArray(detail.itinerary)) {
+        setItinerary(
+          detail.itinerary.map((item, index) => {
+            const dayNumber =
+              Number(String(item.day ?? "").match(/\d+/)?.[0]) || index + 1;
+            const meals = (item.meals ?? "").toLowerCase();
+            const date = new Date(`${departureDate}T12:00:00`);
+            date.setDate(date.getDate() + dayNumber - 1);
+            return {
+              day: dayNumber,
+              date: date.toISOString().slice(0, 10),
+              title: item.title ?? `Day ${dayNumber}`,
+              description: item.description ?? detail.overview ?? "",
+              breakfast: meals.includes("breakfast"),
+              lunch: meals.includes("lunch"),
+              dinner: meals.includes("dinner"),
+            };
+          }),
+        );
+      }
+      if (detail.startingFrom)
+        setPackagePerAdult(Number(detail.startingFrom) || 0);
+      if (detail.duration) {
+        const match = detail.duration.match(/(\d+)/);
+        if (match) setNights(Math.max(1, Number(match[0]) - 1));
+      }
+    } catch {
+      // Keep package summary values if detailed itinerary is unavailable.
+    }
+  };
 
   const duration = nights + 1;
   const travellers = adults + children;
@@ -113,6 +291,102 @@ export default function QuotesPage() {
 
   const toggle = (key: string) =>
     setOpen((current) => ({ ...current, [key]: !current[key] }));
+
+  const quotationPayload = {
+    title: `${destination} - ${clientName}`,
+    currency: "INR",
+    trip_data: {
+      clientName,
+      destination,
+      destinationId,
+      packageId,
+      departureDate,
+      nights,
+      adults,
+      children,
+      hotel,
+      hotelStars,
+      room,
+    },
+    itinerary,
+    hotels: [{ name: hotel, category: hotelStars, room }],
+    flights: [],
+    inclusions,
+    exclusions,
+    fare_summary: {
+      packagePerAdult,
+      packageTotal,
+      flightPerAdult,
+      flightTotal,
+    },
+    policies: {},
+    notes: "",
+  };
+
+  const saveQuotation = async () => {
+    if (!leadId) {
+      toast.error("Open this quotation from a lead to save it");
+      return;
+    }
+    const endpoint = `https://api.primevistajourney.com/api/crm/leads/${leadId}/quotations`;
+    let saveResponse = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(quotationPayload),
+    });
+    if (!saveResponse.ok) {
+      saveResponse = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      if (!saveResponse.ok) {
+        toast.error("Quotation API could not create a record");
+        return;
+      }
+    }
+    const result = await saveResponse.json();
+    const quotationId = result?.data?.id;
+    if (quotationId) {
+      const drafts = JSON.parse(
+        localStorage.getItem("crm.quotationDrafts") ?? "{}",
+      ) as Record<string, unknown>;
+      drafts[String(quotationId)] = { leadId, payload: quotationPayload };
+      localStorage.setItem("crm.quotationDrafts", JSON.stringify(drafts));
+      const updateResponse = await fetch(`${endpoint}/${quotationId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(quotationPayload),
+      });
+      if (!updateResponse.ok)
+        toast.warning(
+          "API record created; detailed fields are stored locally until the quotation field contract is available.",
+        );
+    }
+    toast.success("Quotation record saved");
+    const refresh = await fetch(endpoint);
+    const refreshResult = refresh.ok ? await refresh.json() : null;
+    if (refreshResult?.data) setSavedQuotations(refreshResult.data);
+  };
+
+  const sendToWhatsApp = () => {
+    if (!leadPhone) {
+      toast.error("This lead does not have a phone number");
+      return;
+    }
+    const message = [
+      `Quotation for ${clientName}`,
+      `${destination} · ${nights} nights / ${duration} days`,
+      `Package: ${packages.find((item) => String(item.id) === packageId)?.title || hotel}`,
+      `Estimated package fare: ${formatMoney(packageTotal)}`,
+      "Please reply to confirm and we will share the detailed quotation.",
+    ].join("\n");
+    window.open(
+      `https://wa.me/${leadPhone.replace(/\D/g, "")}?text=${encodeURIComponent(message)}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+  };
 
   const updateItinerary = (
     index: number,
@@ -157,10 +431,80 @@ export default function QuotesPage() {
               <h1>New quotation</h1>
               <p>Changes update the preview instantly.</p>
             </div>
-            <Button variant="primary" onClick={() => window.print()}>
-              <Download size={16} /> Print / PDF
-            </Button>
+            <div className="quotation-editor-actions">
+              {leadId && (
+                <Button variant="secondary" onClick={saveQuotation}>
+                  <Save size={16} /> Save
+                </Button>
+              )}
+              <Button variant="secondary" onClick={sendToWhatsApp}>
+                <Send size={16} /> WhatsApp
+              </Button>
+              <Button variant="primary" onClick={() => window.print()}>
+                <Download size={16} /> PDF
+              </Button>
+            </div>
           </div>
+
+          {leadId && (
+            <div className="quotation-lead-context">
+              <span>Lead #{leadId}</span>
+              <b>{leadName || clientName}</b>
+              {savedQuotations.length > 0 && (
+                <select
+                  aria-label="Saved quotations"
+                  defaultValue=""
+                  onChange={(e) => {
+                    if (e.target.value)
+                      toast.info(`Quotation #${e.target.value} selected`);
+                  }}
+                >
+                  <option value="">
+                    Saved quotations ({savedQuotations.length})
+                  </option>
+                  {savedQuotations.map((quotation) => (
+                    <option value={String(quotation.id)} key={quotation.id}>
+                      #{quotation.id} · {quotation.status || "DRAFT"}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
+
+          <section className="quotation-section">
+            <div className="quotation-fields">
+              <label>
+                Destination
+                <select
+                  value={destinationId}
+                  onChange={(e) => selectDestination(e.target.value)}
+                >
+                  <option value="">Select destination</option>
+                  {destinations.map((item) => (
+                    <option value={String(item.id)} key={item.id}>
+                      {item.state || item.country}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Package
+                <select
+                  value={packageId}
+                  onChange={(e) => void selectPackage(e.target.value)}
+                  disabled={!filteredPackages.length}
+                >
+                  <option value="">Select package</option>
+                  {filteredPackages.map((item) => (
+                    <option value={String(item.id)} key={item.id}>
+                      {item.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </section>
 
           <section className="quotation-section">
             <button

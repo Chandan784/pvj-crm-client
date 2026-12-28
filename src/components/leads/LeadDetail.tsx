@@ -338,7 +338,10 @@ export function LeadDetail() {
             <div className="side-card-heading">
               <b>QUOTATIONS</b>
               <div>
-                <Button size="small" onClick={() => router.push("/quotes")}>
+                <Button
+                  size="small"
+                  onClick={() => router.push(`/quotes?leadId=${lead.id}`)}
+                >
                   <Plus size={14} /> Quote
                 </Button>
               </div>
