@@ -8,8 +8,8 @@ const inter = Inter({
   display: "swap",
 });
 export const metadata: Metadata = {
-  title: "Trace CRM | Sales Workspace",
-  description: "A clean CRM workspace for managing leads and sales activities.",
+  title: "Prime Vista Journey CRM",
+  description: "PVJ CRM workspace for leads, quotations and sales operations.",
 };
 export default function RootLayout({
   children,

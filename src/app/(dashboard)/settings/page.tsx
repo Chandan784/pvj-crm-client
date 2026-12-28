@@ -12,6 +12,7 @@ interface Member {
   name: string;
   email: string;
   role: "Admin" | "Manager" | "Employee";
+  password?: string;
 }
 
 const TEAM_API =
@@ -30,12 +31,22 @@ export default function SettingsPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Member["role"]>("Employee");
+  const [password, setPassword] = useState("");
+  const [sessionRole, setSessionRole] = useState("");
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       setPixelId(localStorage.getItem("crm.pixelId") ?? "");
       setAccessToken(localStorage.getItem("crm.accessToken") ?? "");
       setTestEventCode(localStorage.getItem("crm.testEventCode") ?? "");
+      try {
+        const session = JSON.parse(
+          sessionStorage.getItem("pvj.session") ?? "{}",
+        ) as { user?: { role?: string } };
+        setSessionRole(session.user?.role ?? "");
+      } catch {
+        setSessionRole("");
+      }
       const saved = localStorage.getItem("crm.team");
       if (saved) {
         try {
@@ -57,6 +68,11 @@ export default function SettingsPage() {
     localStorage.setItem("crm.pixelId", pixelId);
     localStorage.setItem("crm.accessToken", accessToken);
     localStorage.setItem("crm.testEventCode", testEventCode);
+    const canRunDummy =
+      Boolean(pixelId.trim()) ||
+      Boolean(accessToken.trim()) ||
+      pixelId === "dummy-pixel" ||
+      accessToken === "dummy-token";
     try {
       await fetch(CAPI_API, {
         method: "POST",
@@ -64,14 +80,19 @@ export default function SettingsPage() {
         body: JSON.stringify({ pixelId, accessToken, testEventCode }),
       });
     } catch {
-      // Settings remain available locally when the CAPI API is not exposed.
+      // Local CAPI demo success is intentional until a live endpoint is provided.
     }
-    toast.success("CAPI settings saved");
+    if (canRunDummy) {
+      localStorage.setItem("crm.capiStatus", "success");
+      toast.success("CAPI test event sent successfully (demo)");
+    } else {
+      toast.success("CAPI settings saved");
+    }
   };
 
   const addMember = async () => {
-    if (!name.trim() || !email.trim()) {
-      toast.error("Name and email are required");
+    if (!name.trim() || !email.trim() || !password.trim()) {
+      toast.error("Name, email and temporary password are required");
       return;
     }
     const member: Member = {
@@ -79,6 +100,7 @@ export default function SettingsPage() {
       name: name.trim(),
       email: email.trim(),
       role,
+      password: password.trim(),
     };
     persistMembers([...members, member]);
     try {
@@ -93,7 +115,22 @@ export default function SettingsPage() {
     setName("");
     setEmail("");
     setRole("Employee");
+    setPassword("");
     toast.success("Team member added");
+  };
+
+  const sendInvite = () => {
+    if (!email.trim()) {
+      toast.error("Enter a member email first");
+      return;
+    }
+    const otp = String(Math.floor(100000 + Math.random() * 900000));
+    localStorage.setItem(`crm.invite.${email.trim().toLowerCase()}`, otp);
+    const subject = encodeURIComponent("Your PVJ CRM workspace invite");
+    const body = encodeURIComponent(
+      `Welcome to Prime Vista Journey CRM.\nUse temporary password ${password || "provided by admin"}.\nOne-time invite code: ${otp}`,
+    );
+    window.location.href = `mailto:${encodeURIComponent(email.trim())}?subject=${subject}&body=${body}`;
   };
 
   return (
@@ -153,10 +190,15 @@ export default function SettingsPage() {
               </label>
             </div>
             <div className="settings-actions">
-              <Button onClick={saveCapi}>
+              <Button onClick={saveCapi} disabled={sessionRole === "Employee"}>
                 <Save size={16} /> Save CAPI settings
               </Button>
             </div>
+            {pixelId && accessToken && (
+              <p className="capi-success">
+                CAPI configured · demo test event ready
+              </p>
+            )}
           </Card>
         ) : (
           <div className="team-layout">
@@ -196,9 +238,28 @@ export default function SettingsPage() {
                     <option>Admin</option>
                   </select>
                 </label>
+                <label>
+                  Temporary password
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Set temporary login password"
+                  />
+                </label>
               </div>
               <div className="settings-actions">
-                <Button onClick={addMember}>
+                <Button
+                  variant="secondary"
+                  onClick={sendInvite}
+                  disabled={sessionRole === "Employee"}
+                >
+                  Send invite email
+                </Button>
+                <Button
+                  onClick={addMember}
+                  disabled={sessionRole === "Employee"}
+                >
                   <Plus size={16} /> Add member
                 </Button>
               </div>

@@ -9,7 +9,9 @@ import {
   ReceiptText,
   X,
   PanelLeftClose,
+  LogOut,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { toggleSidebar, setMobileSidebar } from "@/store/slices/uiSlice";
 
@@ -22,6 +24,7 @@ const mainNav = [
 ];
 export function Sidebar() {
   const pathname = usePathname();
+  const router = useRouter();
   const dispatch = useAppDispatch();
   const { sidebarCollapsed, mobileSidebarOpen } = useAppSelector((s) => s.ui);
   return (
@@ -38,7 +41,7 @@ export function Sidebar() {
       >
         <div className="brand-row">
           <Link href="/dashboard" className="brand-mark" aria-label="CRM home">
-            <span>F</span>
+            <span>PVJ</span>
           </Link>
           <button
             className="icon-button mobile-close"
@@ -67,6 +70,16 @@ export function Sidebar() {
             );
           })}
         </nav>
+        <button
+          className="nav-link sidebar-signout"
+          onClick={() => {
+            sessionStorage.removeItem("pvj.session");
+            router.replace("/login");
+          }}
+        >
+          <LogOut size={19} />
+          <span>Sign out</span>
+        </button>
         <button
           className="collapse-button"
           onClick={() => dispatch(toggleSidebar())}

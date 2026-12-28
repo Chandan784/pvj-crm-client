@@ -72,6 +72,29 @@ export function LeadDetail() {
   const [taskAssignee, setTaskAssignee] = useState("Vikram");
   const [customFieldName, setCustomFieldName] = useState("");
   const [customFieldValue, setCustomFieldValue] = useState("");
+  const [quotations, setQuotations] = useState<
+    Array<{
+      id: number;
+      title?: string;
+      status?: string;
+      total_amount?: string;
+    }>
+  >([]);
+  useEffect(() => {
+    if (!params.id) return;
+    let active = true;
+    fetch(
+      `https://api.primevistajourney.com/api/crm/leads/${params.id}/quotations`,
+    )
+      .then((response) => (response.ok ? response.json() : null))
+      .then((result) => {
+        if (active && Array.isArray(result?.data)) setQuotations(result.data);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [params.id]);
   if (!lead)
     return (
       <div className="not-found">
@@ -346,7 +369,28 @@ export function LeadDetail() {
                 </Button>
               </div>
             </div>
-            <p className="empty-small">None yet.</p>
+            {quotations.length === 0 ? (
+              <p className="empty-small">No quotations yet.</p>
+            ) : (
+              <div className="lead-quotations">
+                {quotations.map((quotation) => (
+                  <button
+                    key={quotation.id}
+                    onClick={() =>
+                      router.push(
+                        `/quotes?leadId=${lead.id}&quotationId=${quotation.id}`,
+                      )
+                    }
+                  >
+                    <span>
+                      <b>#{quotation.id}</b>
+                      <small>{quotation.status || "DRAFT"}</small>
+                    </span>
+                    {quotation.title || "Quotation"}
+                  </button>
+                ))}
+              </div>
+            )}
           </Card>
           <Card>
             <div className="side-label">SOURCE</div>

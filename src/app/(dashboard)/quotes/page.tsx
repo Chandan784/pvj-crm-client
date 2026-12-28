@@ -18,6 +18,7 @@ import {
 import { Header } from "@/components/layout/Header";
 import { Button } from "@/components/ui/Button";
 import { toast } from "sonner";
+import { jsPDF } from "jspdf";
 
 interface ApiDestination {
   id: number;
@@ -108,10 +109,13 @@ export default function QuotesPage() {
   const [leadId, setLeadId] = useState("");
   const [leadName, setLeadName] = useState("");
   const [leadPhone, setLeadPhone] = useState("");
+  const [quotationId, setQuotationId] = useState("");
   const [destinations, setDestinations] = useState<ApiDestination[]>([]);
   const [packages, setPackages] = useState<ApiPackage[]>([]);
   const [destinationId, setDestinationId] = useState("");
   const [packageId, setPackageId] = useState("");
+  const [packageImage, setPackageImage] = useState("");
+  const [destinationImage, setDestinationImage] = useState("");
   const [savedQuotations, setSavedQuotations] = useState<
     Array<{ id: number; title?: string; status?: string; updated_at?: string }>
   >([]);
@@ -142,6 +146,7 @@ export default function QuotesPage() {
     const frame = window.requestAnimationFrame(() => {
       const params = new URLSearchParams(window.location.search);
       setLeadId(params.get("leadId") ?? params.get("lead") ?? "");
+      setQuotationId(params.get("quotationId") ?? "");
     });
 
     Promise.all([
@@ -207,7 +212,10 @@ export default function QuotesPage() {
     setDestinationId(id);
     setPackageId("");
     const selected = destinations.find((item) => String(item.id) === id);
-    if (selected) setDestination(selected.state || selected.country);
+    if (selected) {
+      setDestination(selected.state || selected.country);
+      setDestinationImage(selected.bannerImage ?? "");
+    }
   };
 
   const selectPackage = async (id: string) => {
@@ -215,6 +223,7 @@ export default function QuotesPage() {
     const selected = packages.find((item) => String(item.id) === id);
     if (!selected) return;
     setHotel(selected.title);
+    setPackageImage(selected.thumbnail ?? "");
     if (selected.startingFrom)
       setPackagePerAdult(Number(selected.startingFrom) || 0);
     const durationMatch = selected.duration?.match(/(\d+)/);
@@ -388,6 +397,61 @@ export default function QuotesPage() {
     );
   };
 
+  const downloadPdf = () => {
+    const pdf = new jsPDF({ unit: "pt", format: "a4" });
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const margin = 42;
+    let y = 48;
+    const line = (text: string, size = 10, bold = false) => {
+      pdf.setFont("helvetica", bold ? "bold" : "normal");
+      pdf.setFontSize(size);
+      const lines = pdf.splitTextToSize(text, pageWidth - margin * 2);
+      pdf.text(lines, margin, y);
+      y += lines.length * (size * 1.25);
+    };
+    line("PRIME VISTA JOURNEY", 18, true);
+    line("TRAVEL QUOTATION", 13, true);
+    y += 8;
+    line(`Client: ${clientName}`, 11, true);
+    line(`Destination: ${destination}`);
+    line(
+      `Travel: ${formatDate(departureDate)} · ${nights} nights / ${duration} days`,
+    );
+    line(
+      `Travellers: ${adults} adults${children ? `, ${children} children` : ""}`,
+    );
+    y += 8;
+    line("Package", 12, true);
+    line(
+      packages.find((item) => String(item.id) === packageId)?.title || hotel,
+    );
+    y += 8;
+    line("Inclusions", 12, true);
+    inclusions.forEach((item) => line(`• ${item}`, 9));
+    y += 8;
+    line("Exclusions", 12, true);
+    exclusions.forEach((item) => line(`• ${item}`, 9));
+    y += 8;
+    line("Itinerary", 12, true);
+    itinerary.forEach((item) => {
+      if (y > 760) {
+        pdf.addPage();
+        y = 48;
+      }
+      line(`Day ${item.day}: ${item.title}`, 10, true);
+      line(item.description, 9);
+    });
+    y += 8;
+    if (y > 760) {
+      pdf.addPage();
+      y = 48;
+    }
+    line("Fare Summary", 12, true);
+    line(`Package: ${formatMoney(packageTotal)}`);
+    line(`Flights: ${formatMoney(flightTotal)}`);
+    pdf.save(`PVJ-Quotation-${clientName.replace(/[^a-z0-9]+/gi, "-")}.pdf`);
+  };
+
   const updateItinerary = (
     index: number,
     field: "title" | "description" | "breakfast" | "lunch" | "dinner",
@@ -431,19 +495,6 @@ export default function QuotesPage() {
               <h1>New quotation</h1>
               <p>Changes update the preview instantly.</p>
             </div>
-            <div className="quotation-editor-actions">
-              {leadId && (
-                <Button variant="secondary" onClick={saveQuotation}>
-                  <Save size={16} /> Save
-                </Button>
-              )}
-              <Button variant="secondary" onClick={sendToWhatsApp}>
-                <Send size={16} /> WhatsApp
-              </Button>
-              <Button variant="primary" onClick={() => window.print()}>
-                <Download size={16} /> PDF
-              </Button>
-            </div>
           </div>
 
           {leadId && (
@@ -453,8 +504,9 @@ export default function QuotesPage() {
               {savedQuotations.length > 0 && (
                 <select
                   aria-label="Saved quotations"
-                  defaultValue=""
+                  value={quotationId}
                   onChange={(e) => {
+                    setQuotationId(e.target.value);
                     if (!e.target.value) return;
                     const drafts = JSON.parse(
                       localStorage.getItem("crm.quotationDrafts") ?? "{}",
@@ -876,14 +928,37 @@ export default function QuotesPage() {
             <span>
               <Eye size={16} /> Live preview
             </span>
-            <small>A4</small>
+            <div className="quotation-preview-actions">
+              {leadId && (
+                <Button variant="secondary" onClick={saveQuotation}>
+                  <Save size={14} /> Save
+                </Button>
+              )}
+              <Button variant="secondary" onClick={sendToWhatsApp}>
+                <Send size={14} /> WhatsApp
+              </Button>
+              <Button variant="primary" onClick={downloadPdf}>
+                <Download size={14} /> Download PDF
+              </Button>
+            </div>
           </div>
           <article className="quotation-preview">
             <section className="quotation-cover">
               <div className="quotation-brand">
                 PERFECT ITINERARY FOR YOUR TRIP!
               </div>
-              <div className="quotation-cover-photo">
+              <div
+                className="quotation-cover-photo"
+                style={
+                  packageImage || destinationImage
+                    ? {
+                        backgroundImage: `linear-gradient(#15263a22,#15263a22), url("${packageImage || destinationImage}")`,
+                        backgroundSize: "cover",
+                        backgroundPosition: "center",
+                      }
+                    : undefined
+                }
+              >
                 <span className="quotation-script">days in</span>
                 <strong>{destination}</strong>
               </div>

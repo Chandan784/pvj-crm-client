@@ -2170,6 +2170,48 @@ a {
   align-items: center;
   gap: 7px;
 }
+.quotation-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 7px;
+}
+.quotation-preview-actions .button {
+  min-height: 32px;
+  padding: 7px 10px;
+}
+.lead-quotations {
+  display: grid;
+  gap: 7px;
+  margin-top: 12px;
+}
+.lead-quotations button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid #e1e8f1;
+  background: #f8fbff;
+  border-radius: 9px;
+  padding: 8px 10px;
+  text-align: left;
+  color: #526074;
+  font-size: 11px;
+}
+.lead-quotations button span {
+  display: grid;
+}
+.lead-quotations button small {
+  color: #98a5b5;
+}
+.capi-success {
+  margin: 14px 0 0;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: #eaf8ef;
+  color: #238449;
+  font-size: 11px;
+}
 .quotation-preview-toolbar small {
   background: #fff;
   border-radius: 10px;
