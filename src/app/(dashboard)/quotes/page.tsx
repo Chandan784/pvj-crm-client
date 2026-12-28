@@ -455,8 +455,59 @@ export default function QuotesPage() {
                   aria-label="Saved quotations"
                   defaultValue=""
                   onChange={(e) => {
-                    if (e.target.value)
+                    if (!e.target.value) return;
+                    const drafts = JSON.parse(
+                      localStorage.getItem("crm.quotationDrafts") ?? "{}",
+                    ) as Record<
+                      string,
+                      {
+                        payload?: {
+                          trip_data?: {
+                            clientName?: string;
+                            destination?: string;
+                            departureDate?: string;
+                            nights?: number;
+                            adults?: number;
+                            children?: number;
+                            hotel?: string;
+                            hotelStars?: string;
+                            room?: string;
+                          };
+                          itinerary?: typeof dummyItinerary;
+                          inclusions?: string[];
+                          exclusions?: string[];
+                          fare_summary?: {
+                            packagePerAdult?: number;
+                            flightPerAdult?: number;
+                          };
+                        };
+                      }
+                    >;
+                    const payload = drafts[e.target.value]?.payload;
+                    if (!payload) {
                       toast.info(`Quotation #${e.target.value} selected`);
+                      return;
+                    }
+                    const trip = payload.trip_data;
+                    if (trip?.clientName) setClientName(trip.clientName);
+                    if (trip?.destination) setDestination(trip.destination);
+                    if (trip?.departureDate)
+                      setDepartureDate(trip.departureDate);
+                    if (trip?.nights) setNights(trip.nights);
+                    if (trip?.adults) setAdults(trip.adults);
+                    if (typeof trip?.children === "number")
+                      setChildren(trip.children);
+                    if (trip?.hotel) setHotel(trip.hotel);
+                    if (trip?.hotelStars) setHotelStars(trip.hotelStars);
+                    if (trip?.room) setRoom(trip.room);
+                    if (payload.itinerary) setItinerary(payload.itinerary);
+                    if (payload.inclusions) setInclusions(payload.inclusions);
+                    if (payload.exclusions) setExclusions(payload.exclusions);
+                    if (payload.fare_summary?.packagePerAdult)
+                      setPackagePerAdult(payload.fare_summary.packagePerAdult);
+                    if (payload.fare_summary?.flightPerAdult)
+                      setFlightPerAdult(payload.fare_summary.flightPerAdult);
+                    toast.success(`Quotation #${e.target.value} loaded`);
                   }}
                 >
                   <option value="">
