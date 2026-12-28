@@ -336,17 +336,10 @@ export function LeadDetail() {
           </Card>
           <Card>
             <div className="side-card-heading">
-              <b>QUOTES & INVOICES</b>
+              <b>QUOTATIONS</b>
               <div>
                 <Button size="small" onClick={() => router.push("/quotes")}>
                   <Plus size={14} /> Quote
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="small"
-                  onClick={() => router.push("/invoices")}
-                >
-                  <Plus size={14} /> Invoice
                 </Button>
               </div>
             </div>
