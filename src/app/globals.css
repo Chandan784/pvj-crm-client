@@ -2329,8 +2329,9 @@ a {
   padding: 4px 8px;
 }
 .quotation-preview {
-  width: 760px;
-  max-width: 100%;
+  width: 210mm;
+  min-width: 210mm;
+  max-width: none;
   margin: 0 auto;
   background: #fff;
   color: #202834;

@@ -470,9 +470,7 @@ export default function QuotesPage() {
   const downloadPdf = () => {
     if (!previewRef.current) return;
     const sections = Array.from(
-      previewRef.current.querySelectorAll<HTMLElement>(
-        "[data-pdf-section]:not([data-pdf-section] [data-pdf-section])",
-      ),
+      previewRef.current.querySelectorAll<HTMLElement>("[data-pdf-section]"),
     );
     if (!sections.length) return;
 
@@ -1169,13 +1167,14 @@ export default function QuotesPage() {
             </div>
           </div>
           <article className="quotation-preview" ref={previewRef}>
-            <section className="quotation-cover" data-pdf-section>
+            <section className="quotation-cover">
               <div className="quotation-brand">
                 {company.logo && <img src={company.logo} alt={company.name} />}
                 <span>PERFECT ITINERARY FOR YOUR TRIP!</span>
               </div>
               <div
                 className="quotation-cover-photo"
+                data-pdf-section
                 style={
                   packageImage || destinationImage
                     ? {
@@ -1189,7 +1188,7 @@ export default function QuotesPage() {
                 <span className="quotation-script">days in</span>
                 <strong>{destination}</strong>
               </div>
-              <div className="quotation-cover-content">
+              <div className="quotation-cover-content" data-pdf-section>
                 <h2>
                   {clientName}&apos;s {duration} Days trip to{" "}
                   <b>{destination}</b>
@@ -1298,10 +1297,14 @@ export default function QuotesPage() {
               </p>
             </section>
 
-            <section className="quotation-document-section" data-pdf-section>
+            <section className="quotation-document-section">
               <h3>Itinerary</h3>
               {itinerary.map((item) => (
-                <div className="quotation-itinerary-day" key={item.day}>
+                <div
+                  className="quotation-itinerary-day"
+                  data-pdf-section
+                  key={item.day}
+                >
                   <div className="quotation-day-label">
                     <span>Day</span>
                     <b>{item.day}</b>
