@@ -470,7 +470,9 @@ export default function QuotesPage() {
   const downloadPdf = () => {
     if (!previewRef.current) return;
     const sections = Array.from(
-      previewRef.current.querySelectorAll<HTMLElement>("[data-pdf-section]"),
+      previewRef.current.querySelectorAll<HTMLElement>(
+        "[data-pdf-section]:not([data-pdf-section] [data-pdf-section])",
+      ),
     );
     if (!sections.length) return;
 
@@ -1296,14 +1298,10 @@ export default function QuotesPage() {
               </p>
             </section>
 
-            <section className="quotation-document-section">
+            <section className="quotation-document-section" data-pdf-section>
               <h3>Itinerary</h3>
               {itinerary.map((item) => (
-                <div
-                  className="quotation-itinerary-day"
-                  data-pdf-section
-                  key={item.day}
-                >
+                <div className="quotation-itinerary-day" key={item.day}>
                   <div className="quotation-day-label">
                     <span>Day</span>
                     <b>{item.day}</b>
