@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   Plus,
@@ -19,6 +19,8 @@ import { Header } from "@/components/layout/Header";
 import { Button } from "@/components/ui/Button";
 import { toast } from "sonner";
 import { jsPDF } from "jspdf";
+import html2canvas from "html2canvas";
+import { getCompanyProfile, type CompanyProfile } from "@/data/company";
 
 interface ApiDestination {
   id: number;
@@ -56,6 +58,24 @@ interface ApiPackageDetail {
   duration?: string;
   title?: string;
   thumbnail?: string;
+}
+
+interface HotelItem {
+  id: string;
+  name: string;
+  category: string;
+  room: string;
+  checkIn: string;
+  checkOut: string;
+  breakfast: boolean;
+  lunch: boolean;
+  dinner: boolean;
+}
+
+interface FlightItem {
+  id: string;
+  label: string;
+  image: string;
 }
 
 const dummyItinerary = [
@@ -141,12 +161,37 @@ export default function QuotesPage() {
     itinerary: true,
     fare: true,
   });
+  const [company, setCompany] = useState<CompanyProfile>(getCompanyProfile());
+  const [hotels, setHotels] = useState<HotelItem[]>([
+    {
+      id: "hotel-1",
+      name: "Howard Johnson by Wyndham Bur Dubai",
+      category: "4 Star",
+      room: "1 x 1 Queen Bed, Non-Smoking",
+      checkIn: "2026-02-22",
+      checkOut: "2026-02-28",
+      breakfast: true,
+      lunch: false,
+      dinner: false,
+    },
+  ]);
+  const [flights, setFlights] = useState<FlightItem[]>([
+    {
+      id: "flight-1",
+      label: "Mumbai - Sharjah / Dubai - Mumbai",
+      image: "/pvjflight.jpeg",
+    },
+  ]);
+  const [flightName, setFlightName] = useState("");
+  const [flightImage, setFlightImage] = useState("");
+  const previewRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       const params = new URLSearchParams(window.location.search);
       setLeadId(params.get("leadId") ?? params.get("lead") ?? "");
       setQuotationId(params.get("quotationId") ?? "");
+      setCompany(getCompanyProfile());
     });
 
     Promise.all([
@@ -398,58 +443,48 @@ export default function QuotesPage() {
   };
 
   const downloadPdf = () => {
-    const pdf = new jsPDF({ unit: "pt", format: "a4" });
-    const pageWidth = pdf.internal.pageSize.getWidth();
-    const margin = 42;
-    let y = 48;
-    const line = (text: string, size = 10, bold = false) => {
-      pdf.setFont("helvetica", bold ? "bold" : "normal");
-      pdf.setFontSize(size);
-      const lines = pdf.splitTextToSize(text, pageWidth - margin * 2);
-      pdf.text(lines, margin, y);
-      y += lines.length * (size * 1.25);
-    };
-    line("PRIME VISTA JOURNEY", 18, true);
-    line("TRAVEL QUOTATION", 13, true);
-    y += 8;
-    line(`Client: ${clientName}`, 11, true);
-    line(`Destination: ${destination}`);
-    line(
-      `Travel: ${formatDate(departureDate)} · ${nights} nights / ${duration} days`,
-    );
-    line(
-      `Travellers: ${adults} adults${children ? `, ${children} children` : ""}`,
-    );
-    y += 8;
-    line("Package", 12, true);
-    line(
-      packages.find((item) => String(item.id) === packageId)?.title || hotel,
-    );
-    y += 8;
-    line("Inclusions", 12, true);
-    inclusions.forEach((item) => line(`• ${item}`, 9));
-    y += 8;
-    line("Exclusions", 12, true);
-    exclusions.forEach((item) => line(`• ${item}`, 9));
-    y += 8;
-    line("Itinerary", 12, true);
-    itinerary.forEach((item) => {
-      if (y > 760) {
+    if (!previewRef.current) return;
+    void html2canvas(previewRef.current, {
+      scale: 2,
+      useCORS: true,
+      backgroundColor: "#ffffff",
+      windowWidth: previewRef.current.scrollWidth,
+    }).then((canvas) => {
+      const pdf = new jsPDF({
+        orientation: "portrait",
+        unit: "mm",
+        format: "a4",
+      });
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const imageWidth = pageWidth;
+      const imageHeight = (canvas.height * imageWidth) / canvas.width;
+      let heightLeft = imageHeight;
+      let position = 0;
+      pdf.addImage(
+        canvas.toDataURL("image/jpeg", 0.98),
+        "JPEG",
+        0,
+        position,
+        imageWidth,
+        imageHeight,
+      );
+      heightLeft -= pageHeight;
+      while (heightLeft > 0) {
+        position = heightLeft - imageHeight;
         pdf.addPage();
-        y = 48;
+        pdf.addImage(
+          canvas.toDataURL("image/jpeg", 0.98),
+          "JPEG",
+          0,
+          position,
+          imageWidth,
+          imageHeight,
+        );
+        heightLeft -= pageHeight;
       }
-      line(`Day ${item.day}: ${item.title}`, 10, true);
-      line(item.description, 9);
+      pdf.save(`PVJ-Quotation-${clientName.replace(/[^a-z0-9]+/gi, "-")}.pdf`);
     });
-    y += 8;
-    if (y > 760) {
-      pdf.addPage();
-      y = 48;
-    }
-    line("Fare Summary", 12, true);
-    line(`Package: ${formatMoney(packageTotal)}`);
-    line(`Flights: ${formatMoney(flightTotal)}`);
-    pdf.save(`PVJ-Quotation-${clientName.replace(/[^a-z0-9]+/gi, "-")}.pdf`);
   };
 
   const updateItinerary = (
@@ -721,6 +756,121 @@ export default function QuotesPage() {
                     />
                   </label>
                 </div>
+                <div className="quote-items-editor">
+                  {hotels.map((item) => (
+                    <div className="quote-item-row" key={item.id}>
+                      <div>
+                        <b>{item.name}</b>
+                        <small>
+                          {item.category} · {item.room}
+                        </small>
+                      </div>
+                      <button
+                        onClick={() =>
+                          setHotels((current) =>
+                            current.filter(
+                              (hotelItem) => hotelItem.id !== item.id,
+                            ),
+                          )
+                        }
+                        aria-label={`Remove ${item.name}`}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    className="add-row-button"
+                    onClick={() =>
+                      setHotels((current) => [
+                        ...current,
+                        {
+                          id: `hotel-${Date.now()}`,
+                          name: hotel,
+                          category: hotelStars,
+                          room,
+                          checkIn: departureDate,
+                          checkOut: checkOutDate,
+                          breakfast: true,
+                          lunch: false,
+                          dinner: false,
+                        },
+                      ])
+                    }
+                  >
+                    <Plus size={15} /> Add stay
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className="quotation-section">
+            <button
+              className="quotation-section-heading"
+              onClick={() => toggle("flights")}
+            >
+              <span>
+                <Plane size={17} /> Flights
+              </span>
+              <ChevronDown className={open.flights ? "open" : ""} size={18} />
+            </button>
+            {open.flights && (
+              <div className="quotation-fields">
+                <div className="quote-items-editor">
+                  {flights.map((item) => (
+                    <div className="quote-flight-row" key={item.id}>
+                      {item.image && <img src={item.image} alt={item.label} />}
+                      <div>
+                        <b>{item.label}</b>
+                      </div>
+                      <button
+                        onClick={() =>
+                          setFlights((current) =>
+                            current.filter((flight) => flight.id !== item.id),
+                          )
+                        }
+                        aria-label={`Remove ${item.label}`}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <label>
+                  Flight / route label
+                  <input
+                    value={flightName}
+                    onChange={(e) => setFlightName(e.target.value)}
+                    placeholder="Mumbai to Dubai"
+                  />
+                </label>
+                <label>
+                  Flight snapshot image URL
+                  <input
+                    value={flightImage}
+                    onChange={(e) => setFlightImage(e.target.value)}
+                    placeholder="https://..."
+                  />
+                </label>
+                <button
+                  className="add-row-button"
+                  onClick={() => {
+                    if (!flightName.trim()) return;
+                    setFlights((current) => [
+                      ...current,
+                      {
+                        id: `flight-${Date.now()}`,
+                        label: flightName.trim(),
+                        image: flightImage.trim(),
+                      },
+                    ]);
+                    setFlightName("");
+                    setFlightImage("");
+                  }}
+                >
+                  <Plus size={15} /> Add flight snapshot
+                </button>
               </div>
             )}
           </section>
@@ -942,10 +1092,11 @@ export default function QuotesPage() {
               </Button>
             </div>
           </div>
-          <article className="quotation-preview">
+          <article className="quotation-preview" ref={previewRef}>
             <section className="quotation-cover">
               <div className="quotation-brand">
-                PERFECT ITINERARY FOR YOUR TRIP!
+                {company.logo && <img src={company.logo} alt={company.name} />}
+                <span>PERFECT ITINERARY FOR YOUR TRIP!</span>
               </div>
               <div
                 className="quotation-cover-photo"
@@ -1000,9 +1151,9 @@ export default function QuotesPage() {
                 <div className="quotation-agent">
                   <div>
                     <small>Curated by</small>
-                    <b>vikram</b>
-                    <span>Call: 8506088808</span>
-                    <span>Email: vikram.vikram@travellandindia.com</span>
+                    <b>{company.name}</b>
+                    <span>Call: {company.phone}</span>
+                    <span>Email: {company.email}</span>
                   </div>
                   <small>
                     Quotation created on {new Date().toLocaleString("en-GB")}
@@ -1013,26 +1164,29 @@ export default function QuotesPage() {
 
             <section className="quotation-document-section">
               <h3>STAYS</h3>
-              <div className="quotation-hotel">
-                <b>{hotel}</b>
-                <span>{destination}</span>
-                <small>{hotelStars}</small>
-                <p>
-                  Check-In: {formatDate(departureDate)} | Check-Out:{" "}
-                  {formatDate(checkOutDate)}
-                </p>
-                <div className="quotation-room">
-                  <b>Room 1</b>
-                  <span>{room}</span>
-                  <span>
-                    {adults} Adults{children ? `, ${children} Children` : ""}
-                  </span>
-                  <span>
-                    Breakfast: Included · Lunch: Not Included · Dinner: Not
-                    Included
-                  </span>
+              {hotels.map((item) => (
+                <div className="quotation-hotel" key={item.id}>
+                  <b>{item.name}</b>
+                  <span>{destination}</span>
+                  <small>{item.category}</small>
+                  <p>
+                    Check-In: {formatDate(item.checkIn)} | Check-Out:{" "}
+                    {formatDate(item.checkOut)}
+                  </p>
+                  <div className="quotation-room">
+                    <b>Room 1</b>
+                    <span>{item.room}</span>
+                    <span>
+                      {adults} Adults{children ? `, ${children} Children` : ""}
+                    </span>
+                    <span>
+                      Breakfast: {item.breakfast ? "Included" : "Not Included"}{" "}
+                      · Lunch: {item.lunch ? "Included" : "Not Included"} ·
+                      Dinner: {item.dinner ? "Included" : "Not Included"}
+                    </span>
+                  </div>
                 </div>
-              </div>
+              ))}
               <p className="quotation-note">
                 Rooms and rates are subject to availability.
               </p>
@@ -1040,7 +1194,20 @@ export default function QuotesPage() {
 
             <section className="quotation-document-section">
               <h3>FLIGHTS</h3>
-              <p>Flight details will be added from package/flight data.</p>
+              {flights.map((item) =>
+                item.image ? (
+                  <img
+                    className="quotation-flight-snapshot"
+                    src={item.image}
+                    alt={item.label}
+                    key={item.id}
+                  />
+                ) : (
+                  <div className="quotation-flight-name" key={item.id}>
+                    {item.label}
+                  </div>
+                ),
+              )}
               <p className="quotation-note">
                 Prices are dynamic and can change at any point of time.
               </p>

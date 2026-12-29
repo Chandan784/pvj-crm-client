@@ -223,6 +223,21 @@ export const createEnquiry = createAsyncThunk(
   },
 );
 
+export const deleteLead = createAsyncThunk(
+  "leads/deleteLead",
+  async (id: string) => {
+    if (!id.startsWith("local-") && !id.startsWith("lead-")) {
+      const response = await fetch(`${LEADS_API_URL}/${id}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        throw new Error(`Failed to delete lead (${response.status})`);
+      }
+    }
+    return id;
+  },
+);
+
 const initialState: LeadsState = {
   items: [],
   search: "",
@@ -339,6 +354,9 @@ const leadsSlice = createSlice({
       })
       .addCase(createEnquiry.fulfilled, (state, action) => {
         if (action.payload) state.items.unshift(action.payload);
+      })
+      .addCase(deleteLead.fulfilled, (state, action) => {
+        state.items = state.items.filter((lead) => lead.id !== action.payload);
       })
       .addCase(updateLead.fulfilled, (state, action) => {
         const index = state.items.findIndex(

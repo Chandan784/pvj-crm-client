@@ -769,6 +769,16 @@ a {
   color: #526074 !important;
   text-decoration: none;
 }
+.row-delete-button {
+  display: inline-grid !important;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  margin-left: 5px;
+  border: 0;
+  color: #c65360 !important;
+  background: #fff0f2;
+}
 .age-tag {
   font-size: 10px;
   border-radius: 5px;
@@ -1460,6 +1470,43 @@ a {
 .task-list {
   padding: 8px 14px;
 }
+.task-composer-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+.task-composer-grid textarea {
+  min-height: 58px;
+  grid-column: 1 / -1;
+  border: 1px solid #dde6f1;
+  border-radius: 10px;
+  padding: 8px 10px;
+  resize: vertical;
+  font: inherit;
+}
+.task-description {
+  margin: 5px 0;
+  color: #64748b;
+  font-size: 11px;
+}
+.task-priority {
+  display: inline-flex;
+  margin-top: 4px;
+  border-radius: 10px;
+  padding: 3px 7px;
+  font-size: 9px;
+  background: #edf4ff;
+  color: #4d73ad;
+}
+.priority-high {
+  background: #fff0f0;
+  color: #c84d4d;
+}
+.priority-low {
+  background: #ecf9f2;
+  color: #2f8156;
+}
 .task-row {
   display: flex;
   align-items: center;
@@ -1637,6 +1684,70 @@ a {
 .metrics-grid .metric-card:hover {
   transform: translateY(-3px);
   box-shadow: 0 10px 24px #203d6617;
+}
+.quote-items-editor {
+  display: grid;
+  gap: 7px;
+}
+.quote-item-row,
+.quote-flight-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: 8px;
+}
+.quote-item-row b,
+.quote-item-row small {
+  display: block;
+}
+.quote-item-row small {
+  color: #93a0b1;
+  margin-top: 3px;
+}
+.quote-item-row button,
+.quote-flight-row button {
+  border: 0;
+  background: transparent;
+  color: #b05b69;
+}
+.quote-flight-row {
+  grid-template-columns: minmax(100px, 150px) 1fr auto;
+}
+.quote-flight-row img {
+  width: 150px;
+  height: 58px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.quotation-flight-snapshot {
+  display: block;
+  width: 100%;
+  max-height: 330px;
+  object-fit: contain;
+  margin: 10px 0;
+  border: 1px solid #edf1f5;
+}
+.quotation-flight-name {
+  margin: 8px 0;
+  padding: 10px;
+  background: #f5f7fb;
+  border-radius: 8px;
+}
+.quotation-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.quotation-brand img {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  background: #fff;
+  border-radius: 6px;
 }
 .quotation-editor-actions {
   display: flex;
@@ -1974,7 +2085,7 @@ a {
 
 .quotation-page {
   display: grid;
-  grid-template-columns: minmax(360px, 430px) minmax(560px, 1fr);
+  grid-template-columns: minmax(0, 60fr) minmax(0, 40fr);
   gap: 18px;
   align-items: start;
   height: calc(100vh - 112px);

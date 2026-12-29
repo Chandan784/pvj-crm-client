@@ -1,11 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Users, Webhook, Save, Plus, Trash2 } from "lucide-react";
+import { Users, Webhook, Save, Plus, Trash2, Building2 } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/layout/Header";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import {
+  defaultCompany,
+  getCompanyProfile,
+  type CompanyProfile,
+} from "@/data/company";
 
 interface Member {
   id: string;
@@ -23,7 +28,8 @@ const CAPI_API =
   `${process.env.NEXT_PUBLIC_API_URL ?? "https://api.primevistajourney.com"}/api/crm/capi`;
 
 export default function SettingsPage() {
-  const [tab, setTab] = useState<"capi" | "team">("capi");
+  const [tab, setTab] = useState<"capi" | "team" | "company">("capi");
+  const [company, setCompany] = useState<CompanyProfile>(defaultCompany);
   const [pixelId, setPixelId] = useState("");
   const [accessToken, setAccessToken] = useState("");
   const [testEventCode, setTestEventCode] = useState("");
@@ -36,6 +42,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
+      setCompany(getCompanyProfile());
       setPixelId(localStorage.getItem("crm.pixelId") ?? "");
       setAccessToken(localStorage.getItem("crm.accessToken") ?? "");
       setTestEventCode(localStorage.getItem("crm.testEventCode") ?? "");
@@ -153,8 +160,58 @@ export default function SettingsPage() {
           >
             <Users size={17} /> Team
           </button>
+          <button
+            className={tab === "company" ? "active" : ""}
+            onClick={() => setTab("company")}
+          >
+            <Building2 size={17} /> Company
+          </button>
         </div>
-        {tab === "capi" ? (
+        {tab === "company" ? (
+          <Card className="settings-card">
+            <div className="settings-card-heading">
+              <div>
+                <h2>Company information</h2>
+                <p>Used in quotations, emails and PDF downloads.</p>
+              </div>
+            </div>
+            <div className="settings-form">
+              {(
+                [
+                  ["name", "Company name"],
+                  ["email", "Email"],
+                  ["phone", "Phone"],
+                  ["website", "Website"],
+                  ["address", "Address"],
+                  ["logo", "Logo URL"],
+                ] as const
+              ).map(([key, label]) => (
+                <label key={key}>
+                  {label}
+                  <input
+                    value={company[key]}
+                    onChange={(e) =>
+                      setCompany((current) => ({
+                        ...current,
+                        [key]: e.target.value,
+                      }))
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+            <div className="settings-actions">
+              <Button
+                onClick={() => {
+                  localStorage.setItem("pvj.company", JSON.stringify(company));
+                  toast.success("Company information saved");
+                }}
+              >
+                <Save size={16} /> Save company
+              </Button>
+            </div>
+          </Card>
+        ) : tab === "capi" ? (
           <Card className="settings-card">
             <div className="settings-card-heading">
               <div>

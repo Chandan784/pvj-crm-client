@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Search,
   Upload,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
@@ -19,6 +20,7 @@ import {
   setSearch,
   setSourceFilter,
   setStatusFilter,
+  deleteLead,
 } from "@/store/slices/leadsSlice";
 import { StatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -412,6 +414,26 @@ export function LeadTable() {
                     >
                       <ArrowRight size={17} />
                     </Link>
+                    <button
+                      className="icon-button row-delete-button"
+                      aria-label={`Delete ${lead.name}`}
+                      title={`Delete ${lead.name}`}
+                      onClick={async () => {
+                        if (!window.confirm(`Delete ${lead.name}?`)) return;
+                        try {
+                          await dispatch(deleteLead(lead.id)).unwrap();
+                          toast.success("Lead deleted");
+                        } catch (error) {
+                          toast.error(
+                            error instanceof Error
+                              ? error.message
+                              : "Failed to delete lead",
+                          );
+                        }
+                      }}
+                    >
+                      <Trash2 size={16} />
+                    </button>
                   </td>
                 </tr>
               ))}

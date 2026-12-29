@@ -1,4 +1,5 @@
 "use client";
+import { useEffect, useState } from "react";
 import { Menu, Star, Compass, ListChecks, Bell } from "lucide-react";
 import { useAppDispatch } from "@/store/hooks";
 import { setMobileSidebar } from "@/store/slices/uiSlice";
@@ -10,6 +11,33 @@ export function Header({
   subtitle?: string;
 }) {
   const dispatch = useAppDispatch();
+  const [greeting, setGreeting] = useState("Good morning");
+  const [now, setNow] = useState(new Date());
+  useEffect(() => {
+    const update = () => {
+      const current = new Date();
+      setNow(current);
+      const hour = current.getHours();
+      setGreeting(
+        hour < 12
+          ? "Good morning"
+          : hour < 17
+            ? "Good afternoon"
+            : hour < 21
+              ? "Good evening"
+              : "Good night",
+      );
+    };
+    update();
+    const timer = window.setInterval(update, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const dateLabel = now.toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
   return (
     <header className="top-header">
       <button
@@ -20,8 +48,8 @@ export function Header({
         <Menu size={20} />
       </button>
       <div className="header-title">
-        <h1>{title ?? "Good afternoon, Vikram"}</h1>
-        <p>{subtitle ?? "Wednesday, 16 December 2026"}</p>
+        <h1>{title ?? `${greeting}, Vikram`}</h1>
+        <p>{subtitle ?? dateLabel}</p>
       </div>
       <div className="header-actions">
         <button className="feedback-button">

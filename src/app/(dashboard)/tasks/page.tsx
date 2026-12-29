@@ -16,6 +16,11 @@ interface CrmTask {
   due_date?: string;
   completed?: boolean;
   lead_id?: string | number;
+  lead_name?: string;
+  leadName?: string;
+  created_by?: string;
+  description?: string;
+  priority?: "Low" | "Medium" | "High";
 }
 
 const TASK_API =
@@ -29,6 +34,10 @@ export default function TasksPage() {
   const [assignee, setAssignee] = useState("All");
   const [title, setTitle] = useState("");
   const [assignedTo, setAssignedTo] = useState("Vikram");
+  const [leadName, setLeadName] = useState("");
+  const [dueDate, setDueDate] = useState("");
+  const [description, setDescription] = useState("");
+  const [priority, setPriority] = useState<CrmTask["priority"]>("Medium");
 
   const load = async () => {
     setLoading(true);
@@ -38,7 +47,12 @@ export default function TasksPage() {
         success?: boolean;
         data?: CrmTask[];
       };
-      setTasks(response.ok && Array.isArray(result.data) ? result.data : []);
+      const apiTasks =
+        response.ok && Array.isArray(result.data) ? result.data : [];
+      const localTasks = JSON.parse(
+        localStorage.getItem("pvj.tasks") ?? "[]",
+      ) as CrmTask[];
+      setTasks([...localTasks, ...apiTasks]);
     } catch {
       setTasks([]);
     } finally {
@@ -55,10 +69,14 @@ export default function TasksPage() {
           success?: boolean;
           data?: CrmTask[];
         };
-        if (active)
-          setTasks(
-            response.ok && Array.isArray(result.data) ? result.data : [],
-          );
+        if (active) {
+          const apiTasks =
+            response.ok && Array.isArray(result.data) ? result.data : [];
+          const localTasks = JSON.parse(
+            localStorage.getItem("pvj.tasks") ?? "[]",
+          ) as CrmTask[];
+          setTasks([...localTasks, ...apiTasks]);
+        }
       } catch {
         if (active) setTasks([]);
       } finally {
@@ -96,7 +114,11 @@ export default function TasksPage() {
       id: `local-${Date.now()}`,
       title: title.trim(),
       assigned_to: assignedTo,
-      due: "Today",
+      due: dueDate || "Today",
+      lead_name: leadName || undefined,
+      description: description || undefined,
+      priority,
+      created_by: "Vikram",
     };
     try {
       const response = await fetch(TASK_API, {
@@ -105,18 +127,44 @@ export default function TasksPage() {
         body: JSON.stringify({
           title: title.trim(),
           assigned_to: assignedTo,
-          due: "Today",
+          due: dueDate || "Today",
+          lead_name: leadName || undefined,
+          description: description || undefined,
+          priority,
+          created_by: "Vikram",
         }),
       });
       if (response.ok) {
         await load();
       } else {
-        setTasks((current) => [localTask, ...current]);
+        setTasks((current) => {
+          const next = [localTask, ...current];
+          localStorage.setItem(
+            "pvj.tasks",
+            JSON.stringify(
+              next.filter((task) => String(task.id).startsWith("local-")),
+            ),
+          );
+          return next;
+        });
       }
     } catch {
-      setTasks((current) => [localTask, ...current]);
+      setTasks((current) => {
+        const next = [localTask, ...current];
+        localStorage.setItem(
+          "pvj.tasks",
+          JSON.stringify(
+            next.filter((task) => String(task.id).startsWith("local-")),
+          ),
+        );
+        return next;
+      });
     }
     setTitle("");
+    setLeadName("");
+    setDueDate("");
+    setDescription("");
+    setPriority("Medium");
   };
 
   const toggleTask = async (task: CrmTask) => {
@@ -150,19 +198,46 @@ export default function TasksPage() {
           </div>
         </div>
         <Card className="task-composer">
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="What needs to be done?"
-          />
-          <select
-            value={assignedTo}
-            onChange={(e) => setAssignedTo(e.target.value)}
-          >
-            {["Vikram", "Ravi", "Ananya"].map((person) => (
-              <option key={person}>{person}</option>
-            ))}
-          </select>
+          <div className="task-composer-grid">
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="What needs to be done?"
+            />
+            <input
+              value={leadName}
+              onChange={(e) => setLeadName(e.target.value)}
+              placeholder="Related lead"
+            />
+            <select
+              value={assignedTo}
+              onChange={(e) => setAssignedTo(e.target.value)}
+            >
+              {["Vikram", "Ravi", "Ananya"].map((person) => (
+                <option key={person}>{person}</option>
+              ))}
+            </select>
+            <input
+              type="date"
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+            />
+            <select
+              value={priority}
+              onChange={(e) =>
+                setPriority(e.target.value as CrmTask["priority"])
+              }
+            >
+              <option>Low</option>
+              <option>Medium</option>
+              <option>High</option>
+            </select>
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Task details"
+            />
+          </div>
           <Button onClick={createTask}>
             <Plus size={16} /> Add task
           </Button>
@@ -206,6 +281,22 @@ export default function TasksPage() {
                     {task.assigned_to || task.assignee || "Unassigned"} ·{" "}
                     {task.due || task.due_date || "No due date"}
                   </small>
+                  {(task.lead_name || task.leadName || task.lead_id) && (
+                    <small>
+                      Lead:{" "}
+                      {task.lead_name || task.leadName || `#${task.lead_id}`}
+                    </small>
+                  )}
+                  {task.description && (
+                    <p className="task-description">{task.description}</p>
+                  )}
+                  {task.priority && (
+                    <span
+                      className={`task-priority priority-${task.priority.toLowerCase()}`}
+                    >
+                      {task.priority}
+                    </span>
+                  )}
                 </div>
               </div>
             ))}
