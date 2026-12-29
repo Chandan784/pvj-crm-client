@@ -17,7 +17,13 @@ export function Header({
     const update = () => {
       const current = new Date();
       setNow(current);
-      const hour = current.getHours();
+      const hour = Number(
+        new Intl.DateTimeFormat("en-IN", {
+          timeZone: "Asia/Kolkata",
+          hour: "numeric",
+          hourCycle: "h23",
+        }).format(current),
+      );
       setGreeting(
         hour < 12
           ? "Good morning"
@@ -32,12 +38,13 @@ export function Header({
     const timer = window.setInterval(update, 60_000);
     return () => window.clearInterval(timer);
   }, []);
-  const dateLabel = now.toLocaleDateString("en-GB", {
+  const dateLabel = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
     weekday: "long",
     day: "numeric",
     month: "long",
     year: "numeric",
-  });
+  }).format(now);
   return (
     <header className="top-header">
       <button
