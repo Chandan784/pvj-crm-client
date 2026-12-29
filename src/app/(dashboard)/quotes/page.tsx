@@ -78,6 +78,23 @@ interface FlightItem {
   image: string;
 }
 
+const loadImageForCapture = async (url: string): Promise<string> => {
+  if (!url || url.startsWith("data:")) return url;
+  try {
+    const response = await fetch(url, { mode: "cors" });
+    if (!response.ok) return url;
+    const blob = await response.blob();
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error("Could not read image"));
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return url;
+  }
+};
+
 const dummyItinerary = [
   {
     day: 1,
@@ -191,7 +208,13 @@ export default function QuotesPage() {
       const params = new URLSearchParams(window.location.search);
       setLeadId(params.get("leadId") ?? params.get("lead") ?? "");
       setQuotationId(params.get("quotationId") ?? "");
-      setCompany(getCompanyProfile());
+      const savedCompany = getCompanyProfile();
+      setCompany(savedCompany);
+      if (savedCompany.logo) {
+        void loadImageForCapture(savedCompany.logo).then((logo) =>
+          setCompany((current) => ({ ...current, logo })),
+        );
+      }
     });
 
     Promise.all([
@@ -259,7 +282,9 @@ export default function QuotesPage() {
     const selected = destinations.find((item) => String(item.id) === id);
     if (selected) {
       setDestination(selected.state || selected.country);
-      setDestinationImage(selected.bannerImage ?? "");
+      void loadImageForCapture(selected.bannerImage ?? "").then(
+        setDestinationImage,
+      );
     }
   };
 
@@ -268,7 +293,7 @@ export default function QuotesPage() {
     const selected = packages.find((item) => String(item.id) === id);
     if (!selected) return;
     setHotel(selected.title);
-    setPackageImage(selected.thumbnail ?? "");
+    void loadImageForCapture(selected.thumbnail ?? "").then(setPackageImage);
     if (selected.startingFrom)
       setPackagePerAdult(Number(selected.startingFrom) || 0);
     const durationMatch = selected.duration?.match(/(\d+)/);
@@ -337,7 +362,7 @@ export default function QuotesPage() {
   const formatMoney = (value: number) =>
     `INR ${Math.round(value).toLocaleString("en-IN")}`;
   const formatDate = (value: string) =>
-    new Date(`${value}T12:00:00`).toLocaleDateString("en-GB", {
+    new Date(`${value}T12:00:00`).toLocaleDateString("en-IN", {
       day: "2-digit",
       month: "short",
       year: "numeric",
@@ -444,47 +469,80 @@ export default function QuotesPage() {
 
   const downloadPdf = () => {
     if (!previewRef.current) return;
-    void html2canvas(previewRef.current, {
-      scale: 2,
-      useCORS: true,
-      backgroundColor: "#ffffff",
-      windowWidth: previewRef.current.scrollWidth,
-    }).then((canvas) => {
-      const pdf = new jsPDF({
-        orientation: "portrait",
-        unit: "mm",
-        format: "a4",
-      });
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      const imageWidth = pageWidth;
-      const imageHeight = (canvas.height * imageWidth) / canvas.width;
-      let heightLeft = imageHeight;
-      let position = 0;
-      pdf.addImage(
-        canvas.toDataURL("image/jpeg", 0.98),
-        "JPEG",
-        0,
-        position,
-        imageWidth,
-        imageHeight,
-      );
-      heightLeft -= pageHeight;
-      while (heightLeft > 0) {
-        position = heightLeft - imageHeight;
-        pdf.addPage();
-        pdf.addImage(
-          canvas.toDataURL("image/jpeg", 0.98),
-          "JPEG",
-          0,
-          position,
-          imageWidth,
-          imageHeight,
-        );
-        heightLeft -= pageHeight;
+    const sections = Array.from(
+      previewRef.current.querySelectorAll<HTMLElement>("[data-pdf-section]"),
+    );
+    if (!sections.length) return;
+
+    const pdf = new jsPDF({
+      orientation: "portrait",
+      unit: "mm",
+      format: "a4",
+      compress: true,
+    });
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const pageHeight = pdf.internal.pageSize.getHeight();
+    const margin = 8;
+    const usableWidth = pageWidth - margin * 2;
+    const usableHeight = pageHeight - margin * 2;
+
+    void (async () => {
+      let pageAdded = false;
+      for (const element of sections) {
+        const canvas = await html2canvas(element, {
+          scale: 2,
+          useCORS: true,
+          allowTaint: false,
+          backgroundColor: "#ffffff",
+          windowWidth: element.scrollWidth,
+        });
+        const sourceChunkHeight =
+          canvas.width > 0
+            ? (usableHeight * canvas.width) / usableWidth
+            : canvas.height;
+        let sourceY = 0;
+
+        while (sourceY < canvas.height) {
+          if (pageAdded) pdf.addPage();
+          const chunkHeight = Math.min(
+            sourceChunkHeight,
+            canvas.height - sourceY,
+          );
+          const chunk = document.createElement("canvas");
+          chunk.width = canvas.width;
+          chunk.height = Math.ceil(chunkHeight);
+          const context = chunk.getContext("2d");
+          if (!context) break;
+          context.fillStyle = "#ffffff";
+          context.fillRect(0, 0, chunk.width, chunk.height);
+          context.drawImage(
+            canvas,
+            0,
+            sourceY,
+            canvas.width,
+            chunkHeight,
+            0,
+            0,
+            canvas.width,
+            chunkHeight,
+          );
+          const chunkHeightMm = (chunk.height * usableWidth) / chunk.width;
+          pdf.addImage(
+            chunk.toDataURL("image/jpeg", 0.92),
+            "JPEG",
+            margin,
+            margin,
+            usableWidth,
+            chunkHeightMm,
+            undefined,
+            "FAST",
+          );
+          sourceY += chunkHeight;
+          pageAdded = true;
+        }
       }
       pdf.save(`PVJ-Quotation-${clientName.replace(/[^a-z0-9]+/gi, "-")}.pdf`);
-    });
+    })();
   };
 
   const updateItinerary = (
@@ -853,16 +911,32 @@ export default function QuotesPage() {
                     placeholder="https://..."
                   />
                 </label>
+                <label>
+                  Or upload flight image
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (!file) return;
+                      const reader = new FileReader();
+                      reader.onload = () =>
+                        setFlightImage(String(reader.result));
+                      reader.readAsDataURL(file);
+                    }}
+                  />
+                </label>
                 <button
                   className="add-row-button"
-                  onClick={() => {
+                  onClick={async () => {
                     if (!flightName.trim()) return;
+                    const image = await loadImageForCapture(flightImage.trim());
                     setFlights((current) => [
                       ...current,
                       {
                         id: `flight-${Date.now()}`,
                         label: flightName.trim(),
-                        image: flightImage.trim(),
+                        image,
                       },
                     ]);
                     setFlightName("");
@@ -1093,7 +1167,7 @@ export default function QuotesPage() {
             </div>
           </div>
           <article className="quotation-preview" ref={previewRef}>
-            <section className="quotation-cover">
+            <section className="quotation-cover" data-pdf-section>
               <div className="quotation-brand">
                 {company.logo && <img src={company.logo} alt={company.name} />}
                 <span>PERFECT ITINERARY FOR YOUR TRIP!</span>
@@ -1156,13 +1230,22 @@ export default function QuotesPage() {
                     <span>Email: {company.email}</span>
                   </div>
                   <small>
-                    Quotation created on {new Date().toLocaleString("en-GB")}
+                    Quotation created on{" "}
+                    {new Intl.DateTimeFormat("en-IN", {
+                      timeZone: "Asia/Kolkata",
+                      day: "2-digit",
+                      month: "short",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      hour12: true,
+                    }).format(new Date())}
                   </small>
                 </div>
               </div>
             </section>
 
-            <section className="quotation-document-section">
+            <section className="quotation-document-section" data-pdf-section>
               <h3>STAYS</h3>
               {hotels.map((item) => (
                 <div className="quotation-hotel" key={item.id}>
@@ -1192,7 +1275,7 @@ export default function QuotesPage() {
               </p>
             </section>
 
-            <section className="quotation-document-section">
+            <section className="quotation-document-section" data-pdf-section>
               <h3>FLIGHTS</h3>
               {flights.map((item) =>
                 item.image ? (
@@ -1216,7 +1299,11 @@ export default function QuotesPage() {
             <section className="quotation-document-section">
               <h3>Itinerary</h3>
               {itinerary.map((item) => (
-                <div className="quotation-itinerary-day" key={item.day}>
+                <div
+                  className="quotation-itinerary-day"
+                  data-pdf-section
+                  key={item.day}
+                >
                   <div className="quotation-day-label">
                     <span>Day</span>
                     <b>{item.day}</b>
@@ -1239,7 +1326,7 @@ export default function QuotesPage() {
               ))}
             </section>
 
-            <section className="quotation-document-section">
+            <section className="quotation-document-section" data-pdf-section>
               <h3>VISA</h3>
               <p>{destination} Visa</p>
               <h3>Inclusions</h3>
@@ -1256,7 +1343,7 @@ export default function QuotesPage() {
               </ul>
             </section>
 
-            <section className="quotation-document-section">
+            <section className="quotation-document-section" data-pdf-section>
               <h3>Fare Summary</h3>
               <div className="quotation-fare">
                 <div>
