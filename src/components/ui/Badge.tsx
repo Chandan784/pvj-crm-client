@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { LeadStatus } from "@/types";
+import type { LeadStatus } from "../../types";
 const statusStyles: Record<string, string> = {
   New: "status-blue",
   Contacted: "status-amber",

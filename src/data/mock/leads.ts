@@ -1,4 +1,4 @@
-import type { Lead, Task } from "@/types";
+import type { Lead, Task } from "../../types";
 
 export const initialLeads: Lead[] = [
   {

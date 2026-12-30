@@ -1,6 +1,6 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 import { initialTasks } from "@/data/mock/leads";
-import type { Task } from "@/types";
+import type { Task } from "../../types";
 const tasksSlice = createSlice({
   name: "tasks", initialState: { items: initialTasks as Task[] },
   reducers: {

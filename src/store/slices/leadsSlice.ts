@@ -1,6 +1,6 @@
 import { createAsyncThunk, createSlice, PayloadAction } from "@reduxjs/toolkit";
 import { initialLeads } from "@/data/mock/leads";
-import type { Lead, LeadStatus } from "@/types";
+import type { Lead, LeadStatus } from "../../types";
 
 interface Enquiry {
   id: number;

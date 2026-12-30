@@ -13,7 +13,7 @@ export const defaultCompany: CompanyProfile = {
   phone: "+91 93102 95635",
   website: "www.primevistajourney.com",
   address: "Travel Land India Private Limited",
-  logo: "",
+  logo: "./logo1.PNG",
 };
 
 export const getCompanyProfile = (): CompanyProfile => {
