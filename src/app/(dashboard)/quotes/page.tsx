@@ -1,3 +1,4 @@
+// QuotesPage.tsx
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -21,6 +22,7 @@ import { toast } from "sonner";
 import { jsPDF } from "jspdf";
 import html2canvas from "html2canvas";
 import { getCompanyProfile, type CompanyProfile } from "@/data/company";
+import { createPortal } from "react-dom";
 
 interface ApiDestination {
   id: number;
@@ -136,6 +138,7 @@ const defaultInclusions = [
   "Visa",
   "All applicable transfers",
 ];
+
 const defaultExclusions = [
   "5% TCS",
   "Any meals not mentioned",
@@ -201,6 +204,8 @@ export default function QuotesPage() {
   ]);
   const [flightName, setFlightName] = useState("");
   const [flightImage, setFlightImage] = useState("");
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfProgress, setPdfProgress] = useState(0);
   const previewRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -240,11 +245,13 @@ export default function QuotesPage() {
         setPackages([]);
       }
     });
+
     return () => window.cancelAnimationFrame(frame);
   }, []);
 
   useEffect(() => {
     if (!leadId) return;
+
     fetch(
       `https://api.primevistajourney.com/api/crm/leads/${leadId}/quotations`,
     )
@@ -253,6 +260,7 @@ export default function QuotesPage() {
         if (result?.data) setSavedQuotations(result.data);
       })
       .catch(() => setSavedQuotations([]));
+
     fetch(`https://api.primevistajourney.com/api/crm/leads/${leadId}`)
       .then((response) => (response.ok ? response.json() : null))
       .then((result) => {
@@ -292,10 +300,13 @@ export default function QuotesPage() {
     setPackageId(id);
     const selected = packages.find((item) => String(item.id) === id);
     if (!selected) return;
+
     setHotel(selected.title);
     void loadImageForCapture(selected.thumbnail ?? "").then(setPackageImage);
+
     if (selected.startingFrom)
       setPackagePerAdult(Number(selected.startingFrom) || 0);
+
     const durationMatch = selected.duration?.match(/(\d+)/);
     if (durationMatch) setNights(Math.max(1, Number(durationMatch[1]) - 1));
 
@@ -303,16 +314,20 @@ export default function QuotesPage() {
       selected.packageId && /^\d+$/.test(selected.packageId)
         ? selected.packageId
         : String(selected.id);
+
     try {
       const response = await fetch(
         `https://api.primevistajourney.com/api/package-details/${detailKey}`,
       );
       if (!response.ok) return;
+
       const result = await response.json();
       const detail: ApiPackageDetail | undefined = result?.data ?? result;
       if (!detail) return;
+
       if (Array.isArray(detail.inclusions)) setInclusions(detail.inclusions);
       if (Array.isArray(detail.exclusions)) setExclusions(detail.exclusions);
+
       if (Array.isArray(detail.itinerary)) {
         setItinerary(
           detail.itinerary.map((item, index) => {
@@ -321,6 +336,7 @@ export default function QuotesPage() {
             const meals = (item.meals ?? "").toLowerCase();
             const date = new Date(`${departureDate}T12:00:00`);
             date.setDate(date.getDate() + dayNumber - 1);
+
             return {
               day: dayNumber,
               date: date.toISOString().slice(0, 10),
@@ -333,8 +349,10 @@ export default function QuotesPage() {
           }),
         );
       }
+
       if (detail.startingFrom)
         setPackagePerAdult(Number(detail.startingFrom) || 0);
+
       if (detail.duration) {
         const match = detail.duration.match(/(\d+)/);
         if (match) setNights(Math.max(1, Number(match[0]) - 1));
@@ -346,21 +364,26 @@ export default function QuotesPage() {
 
   const duration = nights + 1;
   const travellers = adults + children;
+
   const packageTotal = useMemo(
     () => packagePerAdult * (adults + children * 0.75),
     [packagePerAdult, adults, children],
   );
+
   const flightTotal = useMemo(
     () => flightPerAdult * (adults + children * 0.75),
     [flightPerAdult, adults, children],
   );
+
   const checkOutDate = useMemo(() => {
     const date = new Date(`${departureDate}T12:00:00`);
     date.setDate(date.getDate() + nights);
     return date.toISOString().slice(0, 10);
   }, [departureDate, nights]);
+
   const formatMoney = (value: number) =>
     `INR ${Math.round(value).toLocaleString("en-IN")}`;
+
   const formatDate = (value: string) =>
     new Date(`${value}T12:00:00`).toLocaleDateString("en-IN", {
       day: "2-digit",
@@ -407,42 +430,61 @@ export default function QuotesPage() {
       toast.error("Open this quotation from a lead to save it");
       return;
     }
+
     const endpoint = `https://api.primevistajourney.com/api/crm/leads/${leadId}/quotations`;
+
     let saveResponse = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(quotationPayload),
     });
+
     if (!saveResponse.ok) {
       saveResponse = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: "{}",
       });
+
       if (!saveResponse.ok) {
         toast.error("Quotation API could not create a record");
         return;
       }
     }
+
     const result = await saveResponse.json();
-    const quotationId = result?.data?.id;
-    if (quotationId) {
+    const savedQuotationId = result?.data?.id;
+
+    if (savedQuotationId) {
       const drafts = JSON.parse(
         localStorage.getItem("crm.quotationDrafts") ?? "{}",
       ) as Record<string, unknown>;
-      drafts[String(quotationId)] = { leadId, payload: quotationPayload };
+
+      drafts[String(savedQuotationId)] = {
+        leadId,
+        payload: quotationPayload,
+      };
+
       localStorage.setItem("crm.quotationDrafts", JSON.stringify(drafts));
-      const updateResponse = await fetch(`${endpoint}/${quotationId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(quotationPayload),
-      });
-      if (!updateResponse.ok)
+
+      const updateResponse = await fetch(
+        `${endpoint}/${savedQuotationId}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(quotationPayload),
+        },
+      );
+
+      if (!updateResponse.ok) {
         toast.warning(
           "API record created; detailed fields are stored locally until the quotation field contract is available.",
         );
+      }
     }
+
     toast.success("Quotation record saved");
+
     const refresh = await fetch(endpoint);
     const refreshResult = refresh.ok ? await refresh.json() : null;
     if (refreshResult?.data) setSavedQuotations(refreshResult.data);
@@ -453,13 +495,17 @@ export default function QuotesPage() {
       toast.error("This lead does not have a phone number");
       return;
     }
+
     const message = [
       `Quotation for ${clientName}`,
       `${destination} · ${nights} nights / ${duration} days`,
-      `Package: ${packages.find((item) => String(item.id) === packageId)?.title || hotel}`,
+      `Package: ${
+        packages.find((item) => String(item.id) === packageId)?.title || hotel
+      }`,
       `Estimated package fare: ${formatMoney(packageTotal)}`,
       "Please reply to confirm and we will share the detailed quotation.",
     ].join("\n");
+
     window.open(
       `https://wa.me/${leadPhone.replace(/\D/g, "")}?text=${encodeURIComponent(message)}`,
       "_blank",
@@ -467,533 +513,213 @@ export default function QuotesPage() {
     );
   };
 
+  const downloadPdf = async () => {
+    if (pdfLoading) return;
 
-const downloadPdf = async () => {
-  if (!previewRef.current) {
-    toast.error("Quotation preview is not ready");
-    return;
-  }
-
-  const preview = previewRef.current;
-
-  try {
-    const canvas = await html2canvas(preview, {
-      scale: 3,
-      useCORS: true,
-      allowTaint: false,
-      backgroundColor: "#ffffff",
-      width: preview.scrollWidth,
-      height: preview.scrollHeight,
-      windowWidth: preview.scrollWidth,
-      windowHeight: preview.scrollHeight,
-      onclone: (clonedDocument) => {
-        const cloned = clonedDocument.querySelector<HTMLElement>(
-          ".quotation-preview"
-        );
-
-        if (cloned) {
-          cloned.style.width = "210mm";
-          cloned.style.minWidth = "210mm";
-          cloned.style.maxWidth = "210mm";
-          cloned.style.margin = "0";
-          cloned.style.paddingBottom = "0";
-          cloned.style.boxShadow = "none";
-          cloned.style.overflow = "visible";
-        }
-      },
-    });
-
-    const pdf = new jsPDF({
-      orientation: "portrait",
-      unit: "mm",
-      format: "a4",
-      compress: true,
-    });
-
-    const pageWidth = pdf.internal.pageSize.getWidth();
-    const pageHeight = pdf.internal.pageSize.getHeight();
-
-    // PDF margins
-    const marginLeft = 10;
-    const marginRight = 10;
-    const marginTop = 4;
-    const marginBottom = 10;
-
-    const printableWidth = pageWidth - marginLeft - marginRight;
-    const printableHeight = pageHeight - marginTop - marginBottom;
-
-    // Pixel height corresponding to printable PDF area
-    const sourcePageHeight = Math.floor(
-      (canvas.width * printableHeight) / printableWidth
-    );
-
-    // Find section boundaries
-    const previewRect = preview.getBoundingClientRect();
-    const cssToCanvasScale =
-      canvas.width / previewRect.width;
-
-    const safeBreaks = Array.from(
-      preview.querySelectorAll<HTMLElement>("[data-pdf-section]")
-    )
-      .map((element) => {
-        const rect = element.getBoundingClientRect();
-
-        return Math.round(
-          (rect.top - previewRect.top) * cssToCanvasScale
-        );
-      })
-      .filter(
-        (position) =>
-          position > 0 && position < canvas.height
-      )
-      .sort((a, b) => a - b);
-
-    let sourceY = 0;
-    let pageIndex = 0;
-
-    while (sourceY < canvas.height) {
-      const hardEnd = Math.min(
-        sourceY + sourcePageHeight,
-        canvas.height
-      );
-
-      let sourceEnd = hardEnd;
-
-      // Try to finish at a section boundary
-      if (hardEnd < canvas.height) {
-        const earliestGoodBreak =
-          sourceY + Math.floor(sourcePageHeight * 0.65);
-
-        const candidates = safeBreaks.filter(
-          (position) =>
-            position >= earliestGoodBreak &&
-            position <= hardEnd
-        );
-
-        if (candidates.length > 0) {
-          sourceEnd = candidates[candidates.length - 1];
-        }
-      }
-
-      if (sourceEnd <= sourceY) {
-        sourceEnd = hardEnd;
-      }
-
-      const sliceHeight = sourceEnd - sourceY;
-
-      const pageCanvas = document.createElement("canvas");
-      pageCanvas.width = canvas.width;
-      pageCanvas.height = sliceHeight;
-
-      const context = pageCanvas.getContext("2d");
-
-      if (!context) {
-        throw new Error("Unable to prepare PDF page");
-      }
-
-      // White page background
-      context.fillStyle = "#ffffff";
-      context.fillRect(
-        0,
-        0,
-        pageCanvas.width,
-        pageCanvas.height
-      );
-
-      context.drawImage(
-        canvas,
-        0,
-        sourceY,
-        canvas.width,
-        sliceHeight,
-        0,
-        0,
-        pageCanvas.width,
-        pageCanvas.height
-      );
-
-      if (pageIndex > 0) {
-        pdf.addPage();
-      }
-
-      const renderedHeight =
-        (sliceHeight * printableWidth) / canvas.width;
-
-      pdf.addImage(
-        pageCanvas.toDataURL("image/jpeg", 0.95),
-        "JPEG",
-        marginLeft,
-        marginTop,
-        printableWidth,
-        Math.min(renderedHeight, printableHeight),
-        undefined,
-        "FAST"
-      );
-
-      // Continue exactly where the previous page ended
-      sourceY = sourceEnd;
-      pageIndex++;
+    if (!previewRef.current) {
+      toast.error("Quotation preview is not ready");
+      return;
     }
 
-    pdf.save(
-      `PVJ-Quotation-${clientName.replace(
-        /[^a-z0-9]+/gi,
-        "-"
-      )}.pdf`
-    );
+    const preview = previewRef.current;
+setPdfLoading(true);
+setPdfProgress(5);
 
-    toast.success("PDF downloaded successfully");
-  } catch (error) {
-    console.error("PDF generation failed:", error);
-    toast.error("Unable to generate PDF. Please try again.");
-  }
-};
+try {
+  // Allow React to render the modal before starting PDF generation.
+  await new Promise<void>((resolve) =>
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => resolve()),
+    ),
+  );
 
+  setPdfProgress(10);
 
-  /*
-      // Cover page
-      pdf.setFillColor(237, 85, 49);
-      pdf.rect(0, 0, pageWidth, 18, "F");
-      pdf.setFont("helvetica", "bold");
-      pdf.setFontSize(12);
-      pdf.setTextColor(255, 255, 255);
-      pdf.text("PERFECT ITINERARY FOR YOUR TRIP!", pageWidth / 2, 12, {
-        align: "center",
-      });
+      setPdfProgress(15);
 
-      const coverImage = await loadImageForCapture(
-        packageImage || destinationImage,
-      );
-      if (coverImage) {
-        try {
-          pdf.addImage(
-            coverImage,
-            "JPEG",
-            0,
-            18,
-            pageWidth,
-            70,
-            undefined,
-            "FAST",
+      const canvas = await html2canvas(preview, {
+        scale: 3,
+        useCORS: true,
+        allowTaint: false,
+        backgroundColor: "#ffffff",
+        width: preview.scrollWidth,
+        height: preview.scrollHeight,
+        windowWidth: preview.scrollWidth,
+        windowHeight: preview.scrollHeight,
+        onclone: (clonedDocument) => {
+          const cloned = clonedDocument.querySelector<HTMLElement>(
+            ".quotation-preview",
           );
-        } catch {
-          pdf.setFillColor(185, 205, 225);
-          pdf.rect(0, 18, pageWidth, 70, "F");
-        }
-      } else {
-        pdf.setFillColor(185, 205, 225);
-        pdf.rect(0, 18, pageWidth, 70, "F");
-      }
-      pdf.setFont("helvetica", "bold");
-      pdf.setFontSize(34);
-      pdf.setTextColor(255, 255, 255);
-      pdf.text(destination.toUpperCase(), pageWidth / 2, 62, {
-        align: "center",
-      });
-      pdf.setFont("helvetica", "italic");
-      pdf.setFontSize(18);
-      pdf.setTextColor(237, 112, 80);
-      pdf.text("days in", pageWidth / 2, 43, { align: "center" });
 
-      let y = 102;
-      pdf.setFont("helvetica", "normal");
-      pdf.setFontSize(22);
-      setColor("#202b3a");
-      pdf.text(`${clientName}'s ${duration} Days trip to`, margin, y);
-      y += 9;
-      pdf.setFont("helvetica", "bold");
-      pdf.setTextColor(237, 85, 49);
-      pdf.text(destination, margin, y);
-      y += 14;
-
-      pdf.setFont("helvetica", "normal");
-      pdf.setFontSize(42);
-      pdf.setTextColor(143, 158, 178);
-      pdf.text(String(nights), margin, y);
-      pdf.setFontSize(11);
-      pdf.setTextColor(90, 103, 122);
-      pdf.text("Nights in", margin + 20, y - 8);
-      pdf.setFont("helvetica", "bold");
-      pdf.setTextColor(32, 43, 58);
-      pdf.text(destination, margin + 20, y);
-
-      y += 14;
-      const facts = [
-        ["DEPARTURE", formatDate(departureDate)],
-        ["DURATION", `${nights} nights, ${duration} days`],
-        [
-          "TRAVELLERS",
-          `${adults} Adults${children ? `, ${children} Children` : ""}`,
-        ],
-        ["INCLUSIONS", "Land package · Hotel · Flight · Visa"],
-      ];
-      pdf.setDrawColor(216, 224, 234);
-      pdf.setFillColor(255, 255, 255);
-      pdf.roundedRect(margin, y, contentWidth, 46, 3, 3, "FD");
-      facts.forEach(([label, value], index) => {
-        const rowY = y + 10 + index * 9;
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(9);
-        setColor("#59677b");
-        pdf.text(label + ":", margin + 4, rowY);
-        pdf.setFont("helvetica", "normal");
-        pdf.setTextColor(43, 53, 67);
-        pdf.text(value, margin + 55, rowY);
-      });
-
-      y += 54;
-      pdf.setDrawColor(216, 224, 234);
-      pdf.roundedRect(margin, y, contentWidth, 32, 3, 3, "FD");
-      pdf.setFont("helvetica", "normal");
-      pdf.setFontSize(9);
-      setColor("#59677b");
-      pdf.text("Curated by", margin + 4, y + 7);
-      pdf.setFont("helvetica", "bold");
-      pdf.setFontSize(13);
-      setColor("#202b3a");
-      pdf.text(company.name, margin + 4, y + 14);
-      pdf.setFont("helvetica", "normal");
-      pdf.setFontSize(9);
-      setColor("#59677b");
-      pdf.text(`Call: ${company.phone}`, margin + 4, y + 21);
-      pdf.text(`Email: ${company.email}`, margin + 4, y + 27);
-      pdf.text(
-        `Quotation created on ${new Intl.DateTimeFormat("en-IN", {
-          timeZone: "Asia/Kolkata",
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: true,
-        }).format(new Date())}`,
-        margin + contentWidth - 4,
-        y + 27,
-        { align: "right" },
-      );
-
-      // Stays
-      y = addNewPage();
-      y = addSectionTitle("STAYS", y);
-      for (const item of hotels) {
-        if (ensureSpace(42, y))
-          y = addSectionTitle("STAYS (continued)", addNewPage());
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(14);
-        setColor("#202b3a");
-        pdf.text(item.name, margin, y);
-        y += 7;
-        pdf.setFont("helvetica", "normal");
-        pdf.setFontSize(10);
-        setColor("#59677b");
-        pdf.text(`${destination}  ·  ${item.category}`, margin, y);
-        y += 7;
-        pdf.text(
-          `Check-In: ${formatDate(item.checkIn)} | Check-Out: ${formatDate(item.checkOut)}`,
-          margin,
-          y,
-        );
-        y += 8;
-        pdf.setFillColor(248, 250, 252);
-        pdf.roundedRect(margin, y, contentWidth, 34, 3, 3, "FD");
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(11);
-        setColor("#202b3a");
-        pdf.text("Room 1", margin + 4, y + 8);
-        y = addWrappedText(
-          item.room,
-          margin + 4,
-          y + 15,
-          contentWidth - 8,
-          9,
-          4,
-        );
-        y = addWrappedText(
-          `Breakfast: ${item.breakfast ? "Included" : "Not Included"}  ·  Lunch: ${item.lunch ? "Included" : "Not Included"}  ·  Dinner: ${item.dinner ? "Included" : "Not Included"}`,
-          margin + 4,
-          y + 2,
-          contentWidth - 8,
-          9,
-          4,
-        );
-        y += 10;
-      }
-
-      // Flights
-      y = addSectionTitle("FLIGHTS", addNewPage());
-      for (const item of flights) {
-        if (item.image) {
-          try {
-            pdf.addImage(
-              await loadImageForCapture(item.image),
-              "JPEG",
-              margin,
-              y,
-              contentWidth,
-              62,
-              undefined,
-              "FAST",
-            );
-            y += 68;
-          } catch {
-            y = addWrappedText(item.label, margin, y, contentWidth, 11);
+          if (cloned) {
+            cloned.style.width = "210mm";
+            cloned.style.minWidth = "210mm";
+            cloned.style.maxWidth = "210mm";
+            cloned.style.margin = "0";
+            cloned.style.paddingBottom = "0";
+            cloned.style.boxShadow = "none";
+            cloned.style.overflow = "visible";
           }
-        } else {
-          y = addWrappedText(item.label, margin, y, contentWidth, 11);
-        }
-      }
-      pdf.setFillColor(252, 236, 243);
-      pdf.roundedRect(margin, y, contentWidth, 12, 2, 2, "F");
-      pdf.setFont("helvetica", "normal");
-      pdf.setFontSize(9);
-      pdf.setTextColor(184, 93, 118);
-      pdf.text(
-        "Prices are dynamic and can change at any point of time.",
-        margin + 4,
-        y + 8,
+        },
+      });
+
+      setPdfProgress(45);
+
+      const pdf = new jsPDF({
+        orientation: "portrait",
+        unit: "mm",
+        format: "a4",
+        compress: true,
+      });
+
+      const pageWidth = pdf.internal.pageSize.getWidth();
+
+      // PDF margins
+      const marginLeft = 10;
+      const marginRight = 10;
+      const marginTop = 4;
+      const marginBottom = 10;
+
+      const printableWidth = pageWidth - marginLeft - marginRight;
+      const printableHeight =
+        pdf.internal.pageSize.getHeight() - marginTop - marginBottom;
+
+      const sourcePageHeight = Math.floor(
+        (canvas.width * printableHeight) / printableWidth,
       );
 
-      // Itinerary - one day per A4 page
-      for (const item of itinerary) {
-        y = addSectionTitle("Itinerary", addNewPage());
-        pdf.setFillColor(237, 242, 247);
-        pdf.roundedRect(margin, y, contentWidth, 14, 2, 2, "F");
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(10);
-        setColor("#68778a");
-        pdf.text("DAY", margin + 4, y + 9);
-        pdf.setFillColor(237, 85, 49);
-        pdf.roundedRect(margin + 20, y + 2, 13, 10, 2, 2, "F");
-        pdf.setTextColor(255, 255, 255);
-        pdf.text(String(item.day), margin + 26.5, y + 9, { align: "center" });
-        pdf.setTextColor(90, 103, 122);
-        pdf.text(formatDate(item.date), margin + contentWidth - 4, y + 9, {
-          align: "right",
-        });
-        y += 22;
+      // Find section boundaries
+      const previewRect = preview.getBoundingClientRect();
+      const cssToCanvasScale = canvas.width / previewRect.width;
 
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(15);
-        setColor("#202b3a");
-        const titleLines = pdf.splitTextToSize(item.title, contentWidth);
-        pdf.text(titleLines, margin, y);
-        y += titleLines.length * 7 + 6;
+      const safeBreaks = Array.from(
+        preview.querySelectorAll<HTMLElement>("[data-pdf-section]"),
+      )
+        .map((element) => {
+          const rect = element.getBoundingClientRect();
+          return Math.round(
+            (rect.top - previewRect.top) * cssToCanvasScale,
+          );
+        })
+        .filter(
+          (position) => position > 0 && position < canvas.height,
+        )
+        .sort((a, b) => a - b);
 
-        y = addWrappedText(
-          item.description,
-          margin + 5,
-          y,
-          contentWidth - 5,
-          10,
-          5,
+      let sourceY = 0;
+      let pageIndex = 0;
+
+      while (sourceY < canvas.height) {
+        const hardEnd = Math.min(
+          sourceY + sourcePageHeight,
+          canvas.height,
         );
-        y += 10;
 
-        const mealWidth = (contentWidth - 12) / 3;
-        const meals = [
-          ["Breakfast", item.breakfast],
-          ["Lunch", item.lunch],
-          ["Dinner", item.dinner],
-        ] as const;
-        meals.forEach(([meal, included], index) => {
-          const x = margin + index * (mealWidth + 6);
-          pdf.setFillColor(
-            included ? 232 : 241,
-            included ? 247 : 244,
-            included ? 237 : 247,
+        let sourceEnd = hardEnd;
+
+        if (hardEnd < canvas.height) {
+          const earliestGoodBreak =
+            sourceY + Math.floor(sourcePageHeight * 0.65);
+
+          const candidates = safeBreaks.filter(
+            (position) =>
+              position >= earliestGoodBreak &&
+              position <= hardEnd,
           );
-          pdf.roundedRect(x, y, mealWidth, 12, 2, 2, "F");
-          pdf.setFont("helvetica", "normal");
-          pdf.setFontSize(9);
-          pdf.setTextColor(
-            included ? 39 : 90,
-            included ? 132 : 103,
-            included ? 76 : 122,
-          );
-          pdf.text(
-            `${meal}: ${included ? "Included" : "Not Included"}`,
-            x + mealWidth / 2,
-            y + 8,
-            { align: "center" },
-          );
-        });
+
+          if (candidates.length > 0) {
+            sourceEnd = candidates[candidates.length - 1];
+          }
+        }
+
+        if (sourceEnd <= sourceY) sourceEnd = hardEnd;
+
+        const sliceHeight = sourceEnd - sourceY;
+        const pageCanvas = document.createElement("canvas");
+
+        pageCanvas.width = canvas.width;
+        pageCanvas.height = sliceHeight;
+
+        const context = pageCanvas.getContext("2d");
+
+        if (!context) {
+          throw new Error("Unable to prepare PDF page");
+        }
+
+        context.fillStyle = "#ffffff";
+        context.fillRect(
+          0,
+          0,
+          pageCanvas.width,
+          pageCanvas.height,
+        );
+
+        context.drawImage(
+          canvas,
+          0,
+          sourceY,
+          canvas.width,
+          sliceHeight,
+          0,
+          0,
+          pageCanvas.width,
+          pageCanvas.height,
+        );
+
+        if (pageIndex > 0) pdf.addPage();
+
+        const renderedHeight =
+          (sliceHeight * printableWidth) / canvas.width;
+
+        pdf.addImage(
+          pageCanvas.toDataURL("image/jpeg", 0.95),
+          "JPEG",
+          marginLeft,
+          marginTop,
+          printableWidth,
+          Math.min(renderedHeight, printableHeight),
+          undefined,
+          "FAST",
+        );
+
+        sourceY = sourceEnd;
+        pageIndex++;
+
+        const pageProgress =
+          45 + Math.round((sourceY / canvas.height) * 45);
+
+        setPdfProgress(Math.min(pageProgress, 90));
+
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => resolve()),
+        );
       }
 
-      // Visa, inclusions and exclusions
-      y = addSectionTitle("VISA", addNewPage());
-      y = addWrappedText(`${destination} Visa`, margin, y, contentWidth, 11);
-      y += 8;
-      y = addSectionTitle("Inclusions", y);
-      inclusions.forEach((item) => {
-        pdf.setFillColor(56, 168, 75);
-        pdf.circle(margin + 3, y - 2, 2.6, "F");
-        pdf.setTextColor(255, 255, 255);
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(8);
-        pdf.text("✓", margin + 3, y - 1, { align: "center" });
-        y = addWrappedText(item, margin + 10, y, contentWidth - 10, 9, 4.5);
-        y += 3;
-      });
-      y += 5;
-      y = addSectionTitle("Exclusions", y);
-      exclusions.forEach((item) => {
-        if (ensureSpace(12, y))
-          y = addSectionTitle("Exclusions (continued)", addNewPage());
-        pdf.setFillColor(217, 71, 71);
-        pdf.circle(margin + 3, y - 2, 2.6, "F");
-        pdf.setTextColor(255, 255, 255);
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(8);
-        pdf.text("×", margin + 3, y - 1, { align: "center" });
-        y = addWrappedText(item, margin + 10, y, contentWidth - 10, 9, 4.5);
-        y += 3;
-      });
+      setPdfProgress(95);
 
-      // Fare summary
-      y = addSectionTitle("Fare Summary", addNewPage());
-      const fareRows = [
-        [
-          "Travellers",
-          `${travellers} ${travellers === 1 ? "Adult" : "Travellers"}`,
-        ],
-        ["Per Adult", formatMoney(packagePerAdult)],
-        ["Package Total", formatMoney(packageTotal)],
-      ];
-      pdf.setDrawColor(216, 224, 234);
-      pdf.roundedRect(margin, y, contentWidth, 34, 3, 3, "FD");
-      fareRows.forEach(([label, value], index) => {
-        const rowY = y + 9 + index * 8;
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(10);
-        setColor("#202b3a");
-        pdf.text(label + ":", margin + 4, rowY);
-        pdf.setFont("helvetica", "normal");
-        pdf.setTextColor(55, 65, 81);
-        pdf.text(value, margin + contentWidth - 4, rowY, { align: "right" });
-      });
-      y += 42;
-      const flightRows = [
-        ["Travellers", `${travellers} Travellers`],
-        ["Per Adult", formatMoney(flightPerAdult)],
-        ["Flight Total", formatMoney(flightTotal)],
-      ];
-      pdf.roundedRect(margin, y, contentWidth, 34, 3, 3, "FD");
-      flightRows.forEach(([label, value], index) => {
-        const rowY = y + 9 + index * 8;
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(10);
-        setColor("#202b3a");
-        pdf.text(label + ":", margin + 4, rowY);
-        pdf.setFont("helvetica", "normal");
-        pdf.setTextColor(55, 65, 81);
-        pdf.text(value, margin + contentWidth - 4, rowY, { align: "right" });
-      });
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve()),
+      );
 
-      pdf.save(`PVJ-Quotation-${clientName.replace(/[^a-z0-9]+/gi, "-")}.pdf`);
-    })();
+      pdf.save(
+        `PVJ-Quotation-${clientName.replace(
+          /[^a-z0-9]+/gi,
+          "-",
+        )}.pdf`,
+      );
+
+      setPdfProgress(100);
+      toast.success("PDF downloaded successfully");
+    } catch (error) {
+      console.error("PDF generation failed:", error);
+      toast.error("Unable to generate PDF. Please try again.");
+    } finally {
+      window.setTimeout(() => {
+        setPdfLoading(false);
+        setPdfProgress(0);
+      }, 900);
+    }
   };
-
-*/
 
   const updateItinerary = (
     index: number,
@@ -1011,6 +737,7 @@ const downloadPdf = async () => {
       const day = current.length + 1;
       const date = new Date(`${departureDate}T12:00:00`);
       date.setDate(date.getDate() + day - 1);
+
       return [
         ...current,
         {
@@ -1031,6 +758,109 @@ const downloadPdf = async () => {
         title="Quotation Builder"
         subtitle="Create and preview travel quotations."
       />
+
+   {pdfLoading &&
+  typeof document !== "undefined" &&
+  createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Generating quotation PDF"
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 999999,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "rgba(15, 23, 42, 0.65)",
+        backdropFilter: "blur(5px)",
+        padding: "20px",
+      }}
+    >
+      <div
+        style={{
+          width: "100%",
+          maxWidth: "420px",
+          background: "#ffffff",
+          borderRadius: "18px",
+          padding: "32px",
+          textAlign: "center",
+          boxShadow: "0 25px 80px rgba(0,0,0,0.25)",
+          color: "#172033",
+        }}
+      >
+        <div
+          style={{
+            width: "58px",
+            height: "58px",
+            borderRadius: "16px",
+            background: "#eaf2ff",
+            color: "#2563eb",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            margin: "0 auto 18px",
+          }}
+        >
+          <Download size={27} />
+        </div>
+
+        <h3 style={{ fontSize: "20px", fontWeight: 700 }}>
+          {pdfProgress === 100
+            ? "Download complete!"
+            : "Generating your quotation"}
+        </h3>
+
+        <p style={{ color: "#64748b", fontSize: "14px", marginTop: "8px" }}>
+          {pdfProgress === 100
+            ? "Your PDF is ready."
+            : "Please wait while we prepare your PDF."}
+        </p>
+
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            marginTop: "28px",
+            marginBottom: "10px",
+            fontSize: "13px",
+          }}
+        >
+          <span style={{ color: "#64748b" }}>
+            {pdfProgress === 100 ? "Completed" : "Processing"}
+          </span>
+
+          <strong style={{ color: "#2563eb" }}>{pdfProgress}%</strong>
+        </div>
+
+        <div
+          style={{
+            height: "10px",
+            background: "#e8edf5",
+            borderRadius: "20px",
+            overflow: "hidden",
+          }}
+        >
+          <div
+            style={{
+              height: "100%",
+              width: `${pdfProgress}%`,
+              background: "linear-gradient(90deg, #2563eb, #60a5fa)",
+              borderRadius: "20px",
+              transition: "width 0.3s ease",
+            }}
+          />
+        </div>
+
+        <p style={{ color: "#94a3b8", fontSize: "12px", marginTop: "18px" }}>
+          Please don't close this page.
+        </p>
+      </div>
+    </div>,
+    document.body,
+  )}
+
       <div className="quotation-page">
         <aside className="quotation-editor">
           <div className="quotation-editor-heading">
@@ -1044,6 +874,7 @@ const downloadPdf = async () => {
             <div className="quotation-lead-context">
               <span>Lead #{leadId}</span>
               <b>{leadName || clientName}</b>
+
               {savedQuotations.length > 0 && (
                 <select
                   aria-label="Saved quotations"
@@ -1051,6 +882,7 @@ const downloadPdf = async () => {
                   onChange={(e) => {
                     setQuotationId(e.target.value);
                     if (!e.target.value) return;
+
                     const drafts = JSON.parse(
                       localStorage.getItem("crm.quotationDrafts") ?? "{}",
                     ) as Record<
@@ -1078,36 +910,49 @@ const downloadPdf = async () => {
                         };
                       }
                     >;
+
                     const payload = drafts[e.target.value]?.payload;
+
                     if (!payload) {
                       toast.info(`Quotation #${e.target.value} selected`);
                       return;
                     }
+
                     const trip = payload.trip_data;
+
                     if (trip?.clientName) setClientName(trip.clientName);
                     if (trip?.destination) setDestination(trip.destination);
                     if (trip?.departureDate)
                       setDepartureDate(trip.departureDate);
                     if (trip?.nights) setNights(trip.nights);
                     if (trip?.adults) setAdults(trip.adults);
+
                     if (typeof trip?.children === "number")
                       setChildren(trip.children);
+
                     if (trip?.hotel) setHotel(trip.hotel);
                     if (trip?.hotelStars) setHotelStars(trip.hotelStars);
                     if (trip?.room) setRoom(trip.room);
+
                     if (payload.itinerary) setItinerary(payload.itinerary);
                     if (payload.inclusions) setInclusions(payload.inclusions);
                     if (payload.exclusions) setExclusions(payload.exclusions);
+
                     if (payload.fare_summary?.packagePerAdult)
-                      setPackagePerAdult(payload.fare_summary.packagePerAdult);
+                      setPackagePerAdult(
+                        payload.fare_summary.packagePerAdult,
+                      );
+
                     if (payload.fare_summary?.flightPerAdult)
                       setFlightPerAdult(payload.fare_summary.flightPerAdult);
+
                     toast.success(`Quotation #${e.target.value} loaded`);
                   }}
                 >
                   <option value="">
                     Saved quotations ({savedQuotations.length})
                   </option>
+
                   {savedQuotations.map((quotation) => (
                     <option value={String(quotation.id)} key={quotation.id}>
                       #{quotation.id} · {quotation.status || "DRAFT"}
@@ -1134,6 +979,7 @@ const downloadPdf = async () => {
                   ))}
                 </select>
               </label>
+
               <label>
                 Package
                 <select
@@ -1162,6 +1008,7 @@ const downloadPdf = async () => {
               </span>
               <ChevronDown className={open.trip ? "open" : ""} size={18} />
             </button>
+
             {open.trip && (
               <div className="quotation-fields">
                 <label>
@@ -1171,6 +1018,7 @@ const downloadPdf = async () => {
                     onChange={(e) => setClientName(e.target.value)}
                   />
                 </label>
+
                 <label>
                   Destination
                   <input
@@ -1178,6 +1026,7 @@ const downloadPdf = async () => {
                     onChange={(e) => setDestination(e.target.value)}
                   />
                 </label>
+
                 <div className="quotation-field-grid">
                   <label>
                     Departure date
@@ -1187,6 +1036,7 @@ const downloadPdf = async () => {
                       onChange={(e) => setDepartureDate(e.target.value)}
                     />
                   </label>
+
                   <label>
                     Nights
                     <input
@@ -1197,6 +1047,7 @@ const downloadPdf = async () => {
                     />
                   </label>
                 </div>
+
                 <div className="quotation-field-grid">
                   <label>
                     Adults
@@ -1207,6 +1058,7 @@ const downloadPdf = async () => {
                       onChange={(e) => setAdults(Number(e.target.value))}
                     />
                   </label>
+
                   <label>
                     Children
                     <input
@@ -1217,6 +1069,7 @@ const downloadPdf = async () => {
                     />
                   </label>
                 </div>
+
                 <div className="auto-summary">
                   Auto: {duration} days · {nights} nights · {travellers}{" "}
                   travellers
@@ -1235,6 +1088,7 @@ const downloadPdf = async () => {
               </span>
               <ChevronDown className={open.hotel ? "open" : ""} size={18} />
             </button>
+
             {open.hotel && (
               <div className="quotation-fields">
                 <label>
@@ -1244,6 +1098,7 @@ const downloadPdf = async () => {
                     onChange={(e) => setHotel(e.target.value)}
                   />
                 </label>
+
                 <div className="quotation-field-grid">
                   <label>
                     Category
@@ -1251,11 +1106,14 @@ const downloadPdf = async () => {
                       value={hotelStars}
                       onChange={(e) => setHotelStars(e.target.value)}
                     >
-                      {["3 Star", "4 Star", "5 Star", "Luxury"].map((value) => (
-                        <option key={value}>{value}</option>
-                      ))}
+                      {["3 Star", "4 Star", "5 Star", "Luxury"].map(
+                        (value) => (
+                          <option key={value}>{value}</option>
+                        ),
+                      )}
                     </select>
                   </label>
+
                   <label>
                     Room
                     <input
@@ -1264,6 +1122,7 @@ const downloadPdf = async () => {
                     />
                   </label>
                 </div>
+
                 <div className="quote-items-editor">
                   {hotels.map((item) => (
                     <div className="quote-item-row" key={item.id}>
@@ -1273,6 +1132,7 @@ const downloadPdf = async () => {
                           {item.category} · {item.room}
                         </small>
                       </div>
+
                       <button
                         onClick={() =>
                           setHotels((current) =>
@@ -1287,6 +1147,7 @@ const downloadPdf = async () => {
                       </button>
                     </div>
                   ))}
+
                   <button
                     className="add-row-button"
                     onClick={() =>
@@ -1323,15 +1184,18 @@ const downloadPdf = async () => {
               </span>
               <ChevronDown className={open.flights ? "open" : ""} size={18} />
             </button>
+
             {open.flights && (
               <div className="quotation-fields">
                 <div className="quote-items-editor">
                   {flights.map((item) => (
                     <div className="quote-flight-row" key={item.id}>
                       {item.image && <img src={item.image} alt={item.label} />}
+
                       <div>
                         <b>{item.label}</b>
                       </div>
+
                       <button
                         onClick={() =>
                           setFlights((current) =>
@@ -1345,6 +1209,7 @@ const downloadPdf = async () => {
                     </div>
                   ))}
                 </div>
+
                 <label>
                   Flight / route label
                   <input
@@ -1353,6 +1218,7 @@ const downloadPdf = async () => {
                     placeholder="Mumbai to Dubai"
                   />
                 </label>
+
                 <label>
                   Flight snapshot image URL
                   <input
@@ -1361,6 +1227,7 @@ const downloadPdf = async () => {
                     placeholder="https://..."
                   />
                 </label>
+
                 <label>
                   Or upload flight image
                   <input
@@ -1369,6 +1236,7 @@ const downloadPdf = async () => {
                     onChange={(event) => {
                       const file = event.target.files?.[0];
                       if (!file) return;
+
                       const reader = new FileReader();
                       reader.onload = () =>
                         setFlightImage(String(reader.result));
@@ -1376,11 +1244,14 @@ const downloadPdf = async () => {
                     }}
                   />
                 </label>
+
                 <button
                   className="add-row-button"
                   onClick={async () => {
                     if (!flightName.trim()) return;
+
                     const image = await loadImageForCapture(flightImage.trim());
+
                     setFlights((current) => [
                       ...current,
                       {
@@ -1389,6 +1260,7 @@ const downloadPdf = async () => {
                         image,
                       },
                     ]);
+
                     setFlightName("");
                     setFlightImage("");
                   }}
@@ -1407,14 +1279,19 @@ const downloadPdf = async () => {
               <span>
                 <Map size={17} /> Itinerary
               </span>
-              <ChevronDown className={open.itinerary ? "open" : ""} size={18} />
+              <ChevronDown
+                className={open.itinerary ? "open" : ""}
+                size={18}
+              />
             </button>
+
             {open.itinerary && (
               <div className="itinerary-editor">
                 {itinerary.map((item, index) => (
                   <div className="itinerary-editor-card" key={item.day}>
                     <div className="itinerary-editor-card-heading">
                       <b>Day {item.day}</b>
+
                       <button
                         onClick={() =>
                           setItinerary((current) =>
@@ -1427,18 +1304,21 @@ const downloadPdf = async () => {
                         <Trash2 size={15} />
                       </button>
                     </div>
+
                     <input
                       value={item.title}
                       onChange={(e) =>
                         updateItinerary(index, "title", e.target.value)
                       }
                     />
+
                     <textarea
                       value={item.description}
                       onChange={(e) =>
                         updateItinerary(index, "description", e.target.value)
                       }
                     />
+
                     <div className="meal-toggles">
                       {(["breakfast", "lunch", "dinner"] as const).map(
                         (meal) => (
@@ -1447,7 +1327,11 @@ const downloadPdf = async () => {
                               type="checkbox"
                               checked={item[meal]}
                               onChange={(e) =>
-                                updateItinerary(index, meal, e.target.checked)
+                                updateItinerary(
+                                  index,
+                                  meal,
+                                  e.target.checked,
+                                )
                               }
                             />{" "}
                             {meal}
@@ -1457,6 +1341,7 @@ const downloadPdf = async () => {
                     </div>
                   </div>
                 ))}
+
                 <button className="add-row-button" onClick={addItineraryDay}>
                   <Plus size={15} /> Add day
                 </button>
@@ -1474,6 +1359,7 @@ const downloadPdf = async () => {
               </span>
               <ChevronDown className={open.fare ? "open" : ""} size={18} />
             </button>
+
             {open.fare && (
               <div className="quotation-fields">
                 <div className="quotation-field-grid">
@@ -1487,6 +1373,7 @@ const downloadPdf = async () => {
                       }
                     />
                   </label>
+
                   <label>
                     Flight / adult
                     <input
@@ -1498,12 +1385,14 @@ const downloadPdf = async () => {
                     />
                   </label>
                 </div>
+
                 <div className="list-editor">
                   <b>
                     <ListChecks size={15} /> Inclusions
                   </b>
+
                   {inclusions.map((item, index) => (
-                    <div className="editable-list-row" key={item}>
+                    <div className="editable-list-row" key={`${item}-${index}`}>
                       <input
                         value={item}
                         onChange={(e) =>
@@ -1514,6 +1403,7 @@ const downloadPdf = async () => {
                           )
                         }
                       />
+
                       <button
                         onClick={() =>
                           setInclusions((current) =>
@@ -1525,12 +1415,14 @@ const downloadPdf = async () => {
                       </button>
                     </div>
                   ))}
+
                   <div className="editable-list-row">
                     <input
                       value={newInclusion}
                       onChange={(e) => setNewInclusion(e.target.value)}
                       placeholder="Add inclusion"
                     />
+
                     <button
                       onClick={() => {
                         if (newInclusion.trim()) {
@@ -1546,10 +1438,12 @@ const downloadPdf = async () => {
                     </button>
                   </div>
                 </div>
+
                 <div className="list-editor">
                   <b>Exclusions</b>
+
                   {exclusions.map((item, index) => (
-                    <div className="editable-list-row" key={item}>
+                    <div className="editable-list-row" key={`${item}-${index}`}>
                       <input
                         value={item}
                         onChange={(e) =>
@@ -1560,6 +1454,7 @@ const downloadPdf = async () => {
                           )
                         }
                       />
+
                       <button
                         onClick={() =>
                           setExclusions((current) =>
@@ -1571,12 +1466,14 @@ const downloadPdf = async () => {
                       </button>
                     </div>
                   ))}
+
                   <div className="editable-list-row">
                     <input
                       value={newExclusion}
                       onChange={(e) => setNewExclusion(e.target.value)}
                       placeholder="Add exclusion"
                     />
+
                     <button
                       onClick={() => {
                         if (newExclusion.trim()) {
@@ -1602,26 +1499,38 @@ const downloadPdf = async () => {
             <span>
               <Eye size={16} /> Live preview
             </span>
+
             <div className="quotation-preview-actions">
               {leadId && (
                 <Button variant="secondary" onClick={saveQuotation}>
                   <Save size={14} /> Save
                 </Button>
               )}
+
               <Button variant="secondary" onClick={sendToWhatsApp}>
                 <Send size={14} /> WhatsApp
               </Button>
-              <Button variant="primary" onClick={downloadPdf}>
-                <Download size={14} /> Download PDF
+
+              <Button
+                variant="primary"
+                onClick={downloadPdf}
+                disabled={pdfLoading}
+              >
+                <Download size={14} />
+                {pdfLoading ? "Generating PDF..." : "Download PDF"}
               </Button>
             </div>
           </div>
+
           <article className="quotation-preview" ref={previewRef}>
             <section className="quotation-cover">
               <div className="quotation-brand">
-                {company.logo && <img src={company.logo} alt={company.name} />}
+                {company.logo && (
+                  <img src={company.logo} alt={company.name} />
+                )}
                 <span>PERFECT ITINERARY FOR YOUR TRIP!</span>
               </div>
+
               <div
                 className="quotation-cover-photo"
                 data-pdf-section
@@ -1638,11 +1547,13 @@ const downloadPdf = async () => {
                 <span className="quotation-script">days in</span>
                 <strong>{destination}</strong>
               </div>
+
               <div className="quotation-cover-content" data-pdf-section>
                 <h2>
                   {clientName}&apos;s {duration} Days trip to{" "}
                   <b>{destination}</b>
                 </h2>
+
                 <div className="quotation-nights">
                   {nights}
                   <span>
@@ -1651,6 +1562,7 @@ const downloadPdf = async () => {
                     <b>{destination}</b>
                   </span>
                 </div>
+
                 <div className="quotation-facts">
                   <div>
                     <b>DEPARTURE:</b>
@@ -1673,6 +1585,7 @@ const downloadPdf = async () => {
                     <span>Land package · Hotel · Flight · Visa</span>
                   </div>
                 </div>
+
                 <div className="quotation-agent">
                   <div>
                     <small>Curated by</small>
@@ -1680,6 +1593,7 @@ const downloadPdf = async () => {
                     <span>Call: {company.phone}</span>
                     <span>Email: {company.email}</span>
                   </div>
+
                   <small>
                     Quotation created on{" "}
                     {new Intl.DateTimeFormat("en-IN", {
@@ -1698,6 +1612,7 @@ const downloadPdf = async () => {
 
             <section className="quotation-document-section" data-pdf-section>
               <h3>STAYS</h3>
+
               {hotels.map((item) => (
                 <div className="quotation-hotel" key={item.id}>
                   <b>{item.name}</b>
@@ -1707,6 +1622,7 @@ const downloadPdf = async () => {
                     Check-In: {formatDate(item.checkIn)} | Check-Out:{" "}
                     {formatDate(item.checkOut)}
                   </p>
+
                   <div className="quotation-room">
                     <b>Room 1</b>
                     <span>{item.room}</span>
@@ -1721,6 +1637,7 @@ const downloadPdf = async () => {
                   </div>
                 </div>
               ))}
+
               <p className="quotation-note">
                 Rooms and rates are subject to availability.
               </p>
@@ -1728,6 +1645,7 @@ const downloadPdf = async () => {
 
             <section className="quotation-document-section" data-pdf-section>
               <h3>FLIGHTS</h3>
+
               {flights.map((item) =>
                 item.image ? (
                   <img
@@ -1742,6 +1660,7 @@ const downloadPdf = async () => {
                   </div>
                 ),
               )}
+
               <p className="quotation-note">
                 Prices are dynamic and can change at any point of time.
               </p>
@@ -1749,6 +1668,7 @@ const downloadPdf = async () => {
 
             <section className="quotation-document-section">
               <h3>Itinerary</h3>
+
               {itinerary.map((item) => (
                 <div
                   className="quotation-itinerary-day"
@@ -1760,8 +1680,10 @@ const downloadPdf = async () => {
                     <b>{item.day}</b>
                     <small>{formatDate(item.date)}</small>
                   </div>
+
                   <h4>{item.title}</h4>
                   <p>{item.description}</p>
+
                   <div className="quotation-meals">
                     <span className={item.breakfast ? "included" : ""}>
                       Breakfast: {item.breakfast ? "Included" : "Not Included"}
@@ -1780,22 +1702,25 @@ const downloadPdf = async () => {
             <section className="quotation-document-section" data-pdf-section>
               <h3>VISA</h3>
               <p>{destination} Visa</p>
+
               <h3>Inclusions</h3>
               <ul className="quotation-check-list">
-                {inclusions.map((item) => (
-                  <li key={item}>{item}</li>
+                {inclusions.map((item, index) => (
+                  <li key={`${item}-${index}`}>{item}</li>
                 ))}
               </ul>
+
               <h3>Exclusions</h3>
               <ul className="quotation-cross-list">
-                {exclusions.map((item) => (
-                  <li key={item}>{item}</li>
+                {exclusions.map((item, index) => (
+                  <li key={`${item}-${index}`}>{item}</li>
                 ))}
               </ul>
             </section>
 
             <section className="quotation-document-section" data-pdf-section>
               <h3>Fare Summary</h3>
+
               <div className="quotation-fare">
                 <div>
                   <b>Travellers:</b>
@@ -1812,6 +1737,7 @@ const downloadPdf = async () => {
                   <span>{formatMoney(packageTotal)}</span>
                 </div>
               </div>
+
               <div className="quotation-fare">
                 <div>
                   <b>Travellers:</b>
@@ -1833,6 +1759,3 @@ const downloadPdf = async () => {
     </>
   );
 }
-
-
-

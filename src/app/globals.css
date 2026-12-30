@@ -2617,3 +2617,110 @@ a {
 
 
 
+/* Add this to your existing quotation CSS file. */
+
+.pdf-loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+.pdf-loading-card {
+  width: 100%;
+  max-width: 390px;
+  padding: 32px 28px;
+  background: #fff;
+  border: 1px solid #e8edf5;
+  border-radius: 18px;
+  box-shadow: 0 25px 80px rgba(0, 0, 0, 0.2);
+  text-align: center;
+  animation: pdfCardEnter 0.25s ease-out;
+}
+
+.pdf-loading-icon {
+  width: 58px;
+  height: 58px;
+  margin: 0 auto 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #2563eb;
+  background: #eff6ff;
+  border-radius: 16px;
+}
+
+.pdf-loading-card h3 {
+  margin: 0;
+  color: #172033;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.pdf-loading-card p {
+  margin: 9px 0 25px;
+  color: #7b8799;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.pdf-progress-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 9px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.pdf-progress-info strong {
+  color: #2563eb;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-progress-track {
+  width: 100%;
+  height: 9px;
+  overflow: hidden;
+  background: #eaf0f8;
+  border-radius: 50px;
+}
+
+.pdf-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #2563eb, #60a5fa);
+  border-radius: 50px;
+  transition: width 0.3s ease;
+}
+
+.pdf-loading-card small {
+  display: block;
+  margin-top: 18px;
+  color: #9aa5b5;
+  font-size: 11px;
+}
+
+@keyframes pdfCardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 480px) {
+  .pdf-loading-card {
+    padding: 28px 22px;
+  }
+}
