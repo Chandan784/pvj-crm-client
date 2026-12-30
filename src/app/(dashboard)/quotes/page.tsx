@@ -31,7 +31,7 @@ interface HotelItem {
 }
 interface FlightItem {
     id: string;
-    mode: "snapshot" | "fields"; // ← either snapshot image OR custom form
+    mode: "snapshot" | "fields";
     label: string;
     image: string;
     route?: string;
@@ -167,6 +167,18 @@ function SectionHeading({ children }: { children: React.ReactNode }) {
                 />
             </svg>
         </div>
+    );
+}
+
+/* Small gold baggage icon */
+function BaggageIcon() {
+    return (
+        <svg width="14" height="14" viewBox="0 0 16 16" style={{ display: "inline-block", verticalAlign: "-2px", marginRight: "4px" }}>
+            <rect x="2" y="5" width="11" height="9" rx="1.5" fill="#d4a017" />
+            <rect x="5.5" y="2.5" width="4" height="3" rx="1" fill="none" stroke="#b8860b" strokeWidth="1.2" />
+            <line x1="5" y1="7" x2="5" y2="12" stroke="#8a6508" strokeWidth="1" />
+            <line x1="10" y1="7" x2="10" y2="12" stroke="#8a6508" strokeWidth="1" />
+        </svg>
     );
 }
 
@@ -585,7 +597,7 @@ export default function QuotesPage() {
                 orientation: "portrait", unit: "mm", format: "a4", compress: true,
             });
             const pageWidth = pdf.internal.pageSize.getWidth();
-            const marginLeft = 10, marginRight = 10, marginTop = 4, marginBottom = 10;
+            const marginLeft = 10, marginRight = 10, marginTop = 6, marginBottom = 10;
             const printableWidth = pageWidth - marginLeft - marginRight;
             const printableHeight = pdf.internal.pageSize.getHeight() - marginTop - marginBottom;
             const sourcePageHeight = Math.floor((canvas.width * printableHeight) / printableWidth);
@@ -593,6 +605,16 @@ export default function QuotesPage() {
             const cssToCanvasScale = canvas.width / previewRect.width;
             const safeBreaks = Array.from(
                 preview.querySelectorAll<HTMLElement>("[data-pdf-section]"),
+            )
+                .map((el) => {
+                    const r = el.getBoundingClientRect();
+                    return Math.round((r.top - previewRect.top) * cssToCanvasScale);
+                })
+                .filter((y) => y > 0 && y < canvas.height)
+                .sort((a, b) => a - b);
+
+            const newPageStarts = Array.from(
+                preview.querySelectorAll<HTMLElement>("[data-pdf-newpage]"),
             )
                 .map((el) => {
                     const r = el.getBoundingClientRect();
@@ -612,6 +634,12 @@ export default function QuotesPage() {
                         const latest = candidates[candidates.length - 1];
                         const gap = hardEnd - latest;
                         sourceEnd = gap > sourcePageHeight * 0.3 ? candidates[0] : latest;
+                    }
+                }
+                for (const np of newPageStarts) {
+                    if (np > sourceY && np < sourceEnd) {
+                        sourceEnd = np;
+                        break;
                     }
                 }
                 if (sourceEnd <= sourceY) sourceEnd = hardEnd;
@@ -926,7 +954,6 @@ export default function QuotesPage() {
                                                 </button>
                                             </div>
 
-                                            {/* Mode toggle: Snapshot OR Custom Fields */}
                                             <div className="quotation-field-grid">
                                                 <label>
                                                     <input
@@ -1186,40 +1213,29 @@ export default function QuotesPage() {
                     </div>
 
                     <article className="quotation-preview" ref={previewRef}>
-                        {/* NEW: Header with company logo at top of PDF */}
-  <section
-  style={{
-    padding: "18px 38px",
-    borderBottom: "1px solid #edf1f5",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: "14px",
-    backgroundColor: "#fff",
-  }}
->
-  {/* Left logo from public folder */}
-  <img
-    src="/l.png"
-    alt={company.name || "Company Logo"}
-    style={{
-      height: "52px",
-      maxWidth: "220px",
-      objectFit: "contain",
-    }}
-  />
-
-  {/* Right side image from public folder */}
-  <img
-    src="/logo.PNG"
-    alt="Right Logo"
-    style={{
-      height: "44px",
-      maxWidth: "180px",
-      objectFit: "contain",
-    }}
-  />
-</section>
+                        {/* Top PDF Header with left + right logos */}
+                        <section
+                            style={{
+                                padding: "18px 38px",
+                                borderBottom: "1px solid #edf1f5",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: "14px",
+                                backgroundColor: "#fff",
+                            }}
+                        >
+                            <img
+                                src="/l.png"
+                                alt={company.name || "Company Logo"}
+                                style={{ height: "52px", maxWidth: "220px", objectFit: "contain" }}
+                            />
+                            <img
+                                src="/logo.PNG"
+                                alt="Right Logo"
+                                style={{ height: "44px", maxWidth: "180px", objectFit: "contain" }}
+                            />
+                        </section>
 
                         <section className="quotation-cover">
                             <div
@@ -1301,8 +1317,8 @@ export default function QuotesPage() {
                             </div>
                         </section>
 
-                        {/* STAYS */}
-                        <section className="quotation-document-section" data-pdf-section>
+                        {/* STAYS — forced fresh page */}
+                        <section className="quotation-document-section" data-pdf-section data-pdf-newpage>
                             <SectionHeading>STAYS</SectionHeading>
                             {hotels.map((item) => (
                                 <div key={item.id} data-pdf-section style={{ backgroundColor: "#f6f8fb", borderRadius: "10px", padding: "16px 18px", marginBottom: "12px", fontFamily: "Arial, sans-serif" }}>
@@ -1329,11 +1345,13 @@ export default function QuotesPage() {
                             </p>
                         </section>
 
-                        {/* FLIGHTS — Snapshot OR Custom Fields */}
+                        {/* FLIGHTS */}
+                        {/* FLIGHTS */}
                         <section className="quotation-document-section" data-pdf-section>
                             <SectionHeading>FLIGHTS</SectionHeading>
+
                             {flights.map((item) => (
-                                <div key={item.id} data-pdf-section style={{ marginBottom: "14px" }}>
+                                <div key={item.id} data-pdf-section style={{ marginBottom: "16px" }}>
                                     {item.mode === "snapshot" ? (
                                         item.image ? (
                                             <img
@@ -1353,74 +1371,227 @@ export default function QuotesPage() {
                                             <div className="quotation-flight-name">{item.label}</div>
                                         )
                                     ) : (
-                                        <div style={{ border: "1px solid #d9e1e9", borderRadius: "8px", padding: "14px 16px", fontFamily: "Arial, sans-serif", backgroundColor: "#ffffff" }}>
-                                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "4px" }}>
-                                                <div style={{ fontSize: "18px", fontWeight: 700, color: "#202834" }}>{item.route || item.label}</div>
-                                                {item.refundTag && (
-                                                    <span style={{ backgroundColor: "#d61c1c", color: "#ffffff", fontSize: "9px", fontWeight: 700, padding: "3px 7px", borderRadius: "3px", letterSpacing: "0.4px" }}>{item.refundTag}</span>
+                                        <div
+                                            style={{
+                                                border: "1px solid #dfe7f0",
+                                                borderRadius: "10px",
+                                                padding: "16px 18px",
+                                                fontFamily: "Arial, sans-serif",
+                                                backgroundColor: "#ffffff",
+                                            }}
+                                        >
+                                            {/* Row 1: Route + Refund tag (SVG pill) */}
+                                            <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: "4px" }}>
+                                                <tbody>
+                                                    <tr>
+                                                        <td
+                                                            style={{
+                                                                fontSize: "18px",
+                                                                fontWeight: 700,
+                                                                color: "#202834",
+                                                                verticalAlign: "top",
+                                                                padding: 0,
+                                                            }}
+                                                        >
+                                                            {item.route || item.label}
+                                                        </td>
+                                                        {item.refundTag && (
+                                                            <td style={{ textAlign: "right", verticalAlign: "top", padding: 0 }}>
+                                                                <svg width="118" height="20" viewBox="0 0 118 20" style={{ display: "inline-block" }}>
+                                                                    <rect x="0" y="0" width="118" height="20" rx="3" fill="#d61c1c" />
+                                                                    <text
+                                                                        x="59"
+                                                                        y="13.5"
+                                                                        fill="#ffffff"
+                                                                        fontSize="9.5"
+                                                                        fontWeight="700"
+                                                                        textAnchor="middle"
+                                                                        fontFamily="Arial, sans-serif"
+                                                                        letterSpacing="0.4px"
+                                                                    >
+                                                                        {item.refundTag}
+                                                                    </text>
+                                                                </svg>
+                                                            </td>
+                                                        )}
+                                                    </tr>
+                                                </tbody>
+                                            </table>
+
+                                            {/* Row 2: Date line + Fare rules */}
+                                            <div
+                                                style={{
+                                                    display: "flex",
+                                                    justifyContent: "space-between",
+                                                    alignItems: "center",
+                                                    marginBottom: "12px",
+                                                }}
+                                            >
+                                                <div style={{ fontSize: "12px", color: "#59677b" }}>{item.dateLine}</div>
+                                                {item.fareRules && (
+                                                    <div style={{ fontSize: "11px", color: "#1c63b7", fontWeight: 600 }}>
+                                                        {item.fareRules}
+                                                    </div>
                                                 )}
                                             </div>
-                                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-                                                <div style={{ fontSize: "12px", color: "#59677b" }}>{item.dateLine}</div>
-                                                {item.fareRules && <div style={{ fontSize: "11px", color: "#1c63b7", fontWeight: 600 }}>{item.fareRules}</div>}
+
+                                            {/* Row 3: Airline (SVG badge) + Cabin class */}
+                                            <table style={{ width: "100%", borderCollapse: "collapse", borderBottom: "1px solid #edf1f5", paddingBottom: "12px" }}>
+                                                <tbody>
+                                                    <tr>
+                                                        <td style={{ verticalAlign: "middle", padding: "0 0 12px 0" }}>
+                                                            <table style={{ borderCollapse: "collapse" }}>
+                                                                <tbody>
+                                                                    <tr>
+                                                                        <td style={{ verticalAlign: "middle", padding: 0 }}>
+                                                                            <svg width="28" height="28" viewBox="0 0 28 28" style={{ display: "block" }}>
+                                                                                <rect x="0" y="0" width="28" height="28" rx="4" fill="#d61c1c" />
+                                                                                <text
+                                                                                    x="14"
+                                                                                    y="19.5"
+                                                                                    fill="#ffffff"
+                                                                                    fontSize="14"
+                                                                                    fontWeight="700"
+                                                                                    textAnchor="middle"
+                                                                                    fontFamily="Arial, sans-serif"
+                                                                                >
+                                                                                    {(item.airline || "A").charAt(0)}
+                                                                                </text>
+                                                                            </svg>
+                                                                        </td>
+                                                                        <td style={{ verticalAlign: "middle", paddingLeft: "10px" }}>
+                                                                            <div style={{ fontSize: "13px", fontWeight: 700, color: "#202834", lineHeight: 1.2 }}>
+                                                                                {item.airline} {item.flightCode}
+                                                                            </div>
+                                                                            <div style={{ fontSize: "10px", color: "#8b99aa", lineHeight: 1.2 }}>
+                                                                                {item.aircraft || ""}
+                                                                                {item.operatedBy ? ` || Operated By ${item.operatedBy}` : ""}
+                                                                            </div>
+                                                                        </td>
+                                                                    </tr>
+                                                                </tbody>
+                                                            </table>
+                                                        </td>
+                                                        <td
+                                                            style={{
+                                                                verticalAlign: "middle",
+                                                                textAlign: "right",
+                                                                padding: "0 0 12px 0",
+                                                                fontSize: "11px",
+                                                                color: "#202834",
+                                                            }}
+                                                        >
+                                                            {item.cabinClass}
+                                                        </td>
+                                                    </tr>
+                                                </tbody>
+                                            </table>
+
+                                            {/* Row 4: Times box */}
+                                            <div
+                                                style={{
+                                                    backgroundColor: "#f7f9fc",
+                                                    borderRadius: "6px",
+                                                    padding: "12px 14px",
+                                                    marginTop: "12px",
+                                                }}
+                                            >
+                                                <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                                                    <tbody>
+                                                        {/* Departure row */}
+                                                        <tr>
+                                                            <td style={{ width: "44px", fontSize: "12px", fontWeight: 700, color: "#202834", verticalAlign: "middle", padding: "3px 0" }}>
+                                                                {item.depTime}
+                                                            </td>
+                                                            <td style={{ width: "18px", verticalAlign: "middle", padding: "3px 0" }}>
+                                                                <svg width="10" height="10" viewBox="0 0 10 10" style={{ display: "block" }}>
+                                                                    <circle cx="5" cy="5" r="4" fill="#fff" stroke="#9aa5b4" strokeWidth="1.5" />
+                                                                </svg>
+                                                            </td>
+                                                            <td style={{ fontSize: "12px", color: "#303b49", verticalAlign: "middle", padding: "3px 0" }}>
+                                                                {item.depAirport}
+                                                            </td>
+                                                        </tr>
+                                                        {/* Duration row */}
+                                                        <tr>
+                                                            <td style={{ width: "44px" }} />
+                                                            <td style={{ width: "18px", textAlign: "center", padding: "2px 0" }}>
+                                                                <svg width="10" height="18" viewBox="0 0 10 18" style={{ display: "block", margin: "0 auto" }}>
+                                                                    <line x1="5" y1="0" x2="5" y2="18" stroke="#b9c2cf" strokeWidth="1" strokeDasharray="2 2" />
+                                                                </svg>
+                                                            </td>
+                                                            <td style={{ fontSize: "11px", color: "#59677b", verticalAlign: "middle", padding: "2px 0" }}>
+                                                                {item.duration}
+                                                            </td>
+                                                        </tr>
+                                                        {/* Arrival row */}
+                                                        <tr>
+                                                            <td style={{ width: "44px", fontSize: "12px", fontWeight: 700, color: "#202834", verticalAlign: "middle", padding: "3px 0" }}>
+                                                                {item.arrTime}
+                                                            </td>
+                                                            <td style={{ width: "18px", verticalAlign: "middle", padding: "3px 0" }}>
+                                                                <svg width="10" height="10" viewBox="0 0 10 10" style={{ display: "block" }}>
+                                                                    <circle cx="5" cy="5" r="4" fill="#fff" stroke="#9aa5b4" strokeWidth="1.5" />
+                                                                </svg>
+                                                            </td>
+                                                            <td style={{ fontSize: "12px", color: "#303b49", verticalAlign: "middle", padding: "3px 0" }}>
+                                                                {item.arrAirport}
+                                                            </td>
+                                                        </tr>
+                                                    </tbody>
+                                                </table>
                                             </div>
-                                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingBottom: "10px", borderBottom: "1px solid #edf1f5" }}>
-                                                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                                                    <div style={{ width: "28px", height: "28px", borderRadius: "4px", backgroundColor: "#d61c1c", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: "14px" }}>
-                                                        {(item.airline || "A").charAt(0)}
-                                                    </div>
-                                                    <div>
-                                                        <div style={{ fontSize: "13px", fontWeight: 700, color: "#202834" }}>{item.airline} {item.flightCode}</div>
-                                                        <div style={{ fontSize: "10px", color: "#8b99aa" }}>{item.aircraft || ""}{item.operatedBy ? ` || Operated By ${item.operatedBy}` : ""}</div>
-                                                    </div>
-                                                </div>
-                                                <div style={{ fontSize: "11px", color: "#202834" }}>{item.cabinClass}</div>
-                                            </div>
-                                            <div style={{ backgroundColor: "#f7f9fc", borderRadius: "6px", padding: "10px 12px", marginTop: "10px", display: "grid", gap: "6px" }}>
-                                                <div style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "12px" }}>
-                                                    <b style={{ width: "44px", color: "#202834" }}>{item.depTime}</b>
-                                                    <span style={{ width: "8px", height: "8px", borderRadius: "50%", border: "1.5px solid #9aa5b4", display: "inline-block" }} />
-                                                    <span style={{ color: "#303b49" }}>{item.depAirport}</span>
-                                                </div>
-                                                <div style={{ marginLeft: "54px", fontSize: "11px", color: "#59677b" }}>{item.duration}</div>
-                                                <div style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "12px" }}>
-                                                    <b style={{ width: "44px", color: "#202834" }}>{item.arrTime}</b>
-                                                    <span style={{ width: "8px", height: "8px", borderRadius: "50%", border: "1.5px solid #9aa5b4", display: "inline-block" }} />
-                                                    <span style={{ color: "#303b49" }}>{item.arrAirport}</span>
-                                                </div>
-                                            </div>
-                                            <div style={{ display: "flex", justifyContent: "space-between", gap: "12px", marginTop: "10px", paddingTop: "8px", borderTop: "1px solid #edf1f5", fontSize: "11px", color: "#303b49" }}>
-                                                <div><b>Cabin Baggage:</b> {item.cabinBaggage}</div>
-                                                <div><b>Check-In Baggage:</b> {item.checkInBaggage}</div>
-                                            </div>
+
+                                            {/* Row 5: Baggage row */}
+                                            <table style={{ width: "100%", borderCollapse: "collapse", marginTop: "12px", borderTop: "1px solid #edf1f5" }}>
+                                                <tbody>
+                                                    <tr>
+                                                        <td style={{ fontSize: "11px", color: "#303b49", verticalAlign: "middle", padding: "8px 0 0 0" }}>
+                                                            <BaggageIcon />
+                                                            <b>Cabin Baggage:</b> {item.cabinBaggage}
+                                                        </td>
+                                                        <td style={{ fontSize: "11px", color: "#303b49", verticalAlign: "middle", textAlign: "right", padding: "8px 0 0 0" }}>
+                                                            <BaggageIcon />
+                                                            <b>Check-In Baggage:</b> {item.checkInBaggage}
+                                                        </td>
+                                                    </tr>
+                                                </tbody>
+                                            </table>
                                         </div>
                                     )}
                                 </div>
                             ))}
+
                             <p className="quotation-note">Prices are dynamic and can change at any point of time.</p>
                         </section>
 
-                        {/* ITINERARY (SVG) */}
+                        {/* ITINERARY */}
                         <section className="quotation-document-section">
                             <SectionHeading>Itinerary</SectionHeading>
                             {itinerary.map((item, index) => (
-                                <div key={`${item.day}-${index}`} data-pdf-section style={{ marginBottom: "18px", pageBreakInside: "avoid", breakInside: "avoid" }}>
-                                    <svg width="100%" height="32" viewBox="0 0 720 32" preserveAspectRatio="none" style={{ display: "block", marginBottom: "10px" }}>
-                                        <rect x="0" y="0" width="720" height="32" rx="5" fill="#eef1f4" />
-                                        <text x="12" y="21" fill="#68778a" fontSize="12" fontFamily="Arial, sans-serif">Day</text>
-                                        <rect x="44" y="5" width="26" height="22" rx="4" fill="#ed5531" />
-                                        <text x="57" y="20.5" fill="#ffffff" fontSize="12" fontWeight="700" fontFamily="Arial, sans-serif" textAnchor="middle">{item.day}</text>
-                                        <text x="708" y="21" fill="#8b99aa" fontSize="11" fontFamily="Arial, sans-serif" textAnchor="end">{formatDate(item.date)}</text>
-                                    </svg>
-                                    <div style={{ margin: "0 0 6px 0", fontSize: "15px", fontWeight: 700, color: "#202834", fontFamily: "Arial, sans-serif" }}>{item.title}</div>
-                                    <div style={{ borderLeft: "2px solid #ef6a48", paddingLeft: "12px", margin: "0 0 10px 0", lineHeight: 1.55, fontSize: "12.5px", color: "#303b49", fontFamily: "Arial, sans-serif" }}>{item.description}</div>
-                                    <svg width="100%" height="30" viewBox="0 0 720 30" preserveAspectRatio="xMinYMid meet" style={{ display: "block", marginTop: "4px" }}>
-                                        <rect x="0" y="0" width="150" height="24" rx="4" fill={item.breakfast ? "#e8f7ed" : "#f2f4f7"} />
-                                        <text x="75" y="16" fill={item.breakfast ? "#27874c" : "#4b5563"} fontSize="11" fontFamily="Arial, sans-serif" textAnchor="middle">Breakfast: {item.breakfast ? "Included" : "Not Included"}</text>
-                                        <rect x="156" y="0" width="150" height="24" rx="4" fill={item.lunch ? "#e8f7ed" : "#f2f4f7"} />
-                                        <text x="231" y="16" fill={item.lunch ? "#27874c" : "#4b5563"} fontSize="11" fontFamily="Arial, sans-serif" textAnchor="middle">Lunch: {item.lunch ? "Included" : "Not Included"}</text>
-                                        <rect x="312" y="0" width="150" height="24" rx="4" fill={item.dinner ? "#e8f7ed" : "#f2f4f7"} />
-                                        <text x="387" y="16" fill={item.dinner ? "#27874c" : "#4b5563"} fontSize="11" fontFamily="Arial, sans-serif" textAnchor="middle">Dinner: {item.dinner ? "Included" : "Not Included"}</text>
+                                <div key={`${item.day}-${index}`} data-pdf-section style={{ marginBottom: "22px", pageBreakInside: "avoid", breakInside: "avoid" }}>
+                                    <div style={{ border: "1px solid #e3e8ef", borderRadius: "4px", backgroundColor: "#ffffff", padding: "6px 10px", display: "flex", alignItems: "center", gap: "12px", marginBottom: "14px" }}>
+                                        <svg width="32" height="36" viewBox="0 0 32 36" style={{ flexShrink: 0 }}>
+                                            <rect x="0.5" y="0.5" width="31" height="35" rx="2" fill="#ffffff" stroke="#ed5531" strokeWidth="1" />
+                                            <rect x="1" y="1" width="30" height="11" fill="#ed5531" />
+                                            <text x="16" y="9.5" fill="#ffffff" fontSize="8.5" fontWeight="700" textAnchor="middle" fontFamily="Arial, sans-serif">Day</text>
+                                            <text x="16" y="29" fill="#ed5531" fontSize="16" fontWeight="700" textAnchor="middle" fontFamily="Arial, sans-serif">{item.day}</text>
+                                        </svg>
+                                        <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                                            <div style={{ fontSize: "10px", color: "#65748a", fontFamily: "Arial, sans-serif", lineHeight: 1.2 }}>{formatDate(item.date)}</div>
+                                            <div style={{ fontSize: "15px", fontWeight: 700, color: "#202834", fontFamily: "Arial, sans-serif", lineHeight: 1.2 }}>{item.title}</div>
+                                        </div>
+                                    </div>
+                                    <div style={{ borderLeft: "2px solid #ef6a48", paddingLeft: "18px", margin: "0 0 14px 0", lineHeight: 1.65, fontSize: "12.5px", color: "#303b49", fontFamily: "Arial, sans-serif", whiteSpace: "pre-line" }}>
+                                        {item.description}
+                                    </div>
+                                    <svg width="100%" height="30" viewBox="0 0 720 30" preserveAspectRatio="xMinYMid meet" style={{ display: "block", marginTop: "2px" }}>
+                                        <rect x="0" y="0" width="175" height="24" rx="3" fill={item.breakfast ? "#dff3e4" : "#fce4e4"} />
+                                        <text x="87" y="16" fill={item.breakfast ? "#2f7d4a" : "#9c2b2b"} fontSize="11" fontFamily="Arial, sans-serif" textAnchor="middle">Breakfast: {item.breakfast ? "Included" : "Not Included"}</text>
+                                        <rect x="190" y="0" width="165" height="24" rx="3" fill={item.lunch ? "#dff3e4" : "#fce4e4"} />
+                                        <text x="272" y="16" fill={item.lunch ? "#2f7d4a" : "#9c2b2b"} fontSize="11" fontFamily="Arial, sans-serif" textAnchor="middle">Lunch: {item.lunch ? "Included" : "Not Included"}</text>
+                                        <rect x="370" y="0" width="165" height="24" rx="3" fill={item.dinner ? "#dff3e4" : "#fce4e4"} />
+                                        <text x="452" y="16" fill={item.dinner ? "#2f7d4a" : "#9c2b2b"} fontSize="11" fontFamily="Arial, sans-serif" textAnchor="middle">Dinner: {item.dinner ? "Included" : "Not Included"}</text>
                                     </svg>
                                 </div>
                             ))}
@@ -1444,24 +1615,63 @@ export default function QuotesPage() {
                             </ul>
                         </section>
 
-                        {/* FARE SUMMARY */}
+                        {/* FARE SUMMARY — sleek style from screenshot + Pay Now + Questions box */}
                         <section className="quotation-document-section" data-pdf-section>
                             <SectionHeading>Fare Summary</SectionHeading>
-                            <div className="quotation-fare">
-                                <div><b>Package Fare</b><span /></div>
-                                <div><b>Travellers:</b><span>{travellers} {travellers === 1 ? "Adult" : "Travellers"}</span></div>
-                                <div><b>Per Adult:</b><span>{formatMoney(packagePerAdult)}</span></div>
-                                <div><b>Package Total:</b><span>{formatMoney(packageTotal)}</span></div>
+
+                            {/* Table 1: Package Fare */}
+                            <div style={{ border: "1px solid #dfe5ec", borderRadius: "8px", overflow: "hidden", fontFamily: "Arial, sans-serif", fontSize: "13px", marginBottom: "10px" }}>
+                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", backgroundColor: "#f1f3f5", padding: "10px 14px", borderBottom: "1px solid #e5e9ef" }}>
+                                    <b style={{ color: "#303b49" }}>Travellers:</b>
+                                    <span style={{ color: "#202834", fontWeight: 700 }}>{travellers} {travellers === 1 ? "Adult" : "Adults"}</span>
+                                </div>
+                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", backgroundColor: "#ffffff", padding: "10px 14px", borderBottom: "1px solid #e5e9ef" }}>
+                                    <b style={{ color: "#303b49" }}>Per Adult:</b>
+                                    <span style={{ color: "#202834", fontWeight: 700 }}>{formatMoney(packagePerAdult)}</span>
+                                </div>
+                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", backgroundColor: "#f1f3f5", padding: "10px 14px" }}>
+                                    <b style={{ color: "#303b49" }}>Package Total:</b>
+                                    <span style={{ color: "#202834", fontWeight: 700 }}>{formatMoney(packageTotal)}</span>
+                                </div>
                             </div>
-                            <div className="quotation-fare">
-                                <div><b>Flight Fare</b><span /></div>
-                                <div><b>Travellers:</b><span>{travellers} Travellers</span></div>
-                                <div><b>Per Adult:</b><span>{formatMoney(flightPerAdult)}</span></div>
-                                <div><b>Flight Total:</b><span>{formatMoney(flightTotal)}</span></div>
+
+                            {/* Table 2: Flight Fare */}
+                            <div style={{ border: "1px solid #dfe5ec", borderRadius: "8px", overflow: "hidden", fontFamily: "Arial, sans-serif", fontSize: "13px", marginBottom: "16px" }}>
+                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", backgroundColor: "#f1f3f5", padding: "10px 14px", borderBottom: "1px solid #e5e9ef" }}>
+                                    <b style={{ color: "#303b49" }}>Travellers:</b>
+                                    <span style={{ color: "#202834", fontWeight: 700 }}>{travellers} {travellers === 1 ? "Adult" : "Adults"}</span>
+                                </div>
+                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", backgroundColor: "#ffffff", padding: "10px 14px", borderBottom: "1px solid #e5e9ef" }}>
+                                    <b style={{ color: "#303b49" }}>Per Adult:</b>
+                                    <span style={{ color: "#202834", fontWeight: 700 }}>{formatMoney(flightPerAdult)}</span>
+                                </div>
+                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", backgroundColor: "#f1f3f5", padding: "10px 14px" }}>
+                                    <b style={{ color: "#303b49" }}>Flight Total:</b>
+                                    <span style={{ color: "#202834", fontWeight: 700 }}>{formatMoney(flightTotal)}</span>
+                                </div>
+                            </div>
+
+                            {/* Pay Now button */}
+                            <div style={{ textAlign: "center", marginBottom: "18px" }}>
+                                <span style={{ display: "inline-block", backgroundColor: "#22a06b", color: "#ffffff", borderRadius: "22px", padding: "10px 34px", fontSize: "14px", fontWeight: 700, fontFamily: "Arial, sans-serif" }}>
+                                    Pay Now
+                                </span>
+                            </div>
+
+                            {/* Have questions? box (no agent photo) */}
+                            <div style={{ backgroundColor: "#fcefe8", border: "1px solid #e6c7b8", borderRadius: "8px", padding: "12px 16px", fontFamily: "Arial, sans-serif" }}>
+                                <div style={{ fontSize: "11px", fontWeight: 700, color: "#303b49", marginBottom: "6px" }}>
+                                    Have questions? Let us guide you
+                                </div>
+                                <div style={{ display: "grid", gap: "2px" }}>
+                                    <b style={{ fontSize: "16px", color: "#202834" }}>{company.name}</b>
+                                    <span style={{ fontSize: "12px", color: "#526074" }}>Call: {company.phone}</span>
+                                    <span style={{ fontSize: "12px", color: "#526074" }}>Email: {company.email}</span>
+                                </div>
                             </div>
                         </section>
 
-                        {/* FIXED POLICIES & TERMS (non-editable) */}
+                        {/* FIXED POLICIES & TERMS */}
                         <section className="quotation-document-section" data-pdf-section>
                             <SectionHeading>Payment Policy</SectionHeading>
                             <p style={{ fontSize: "12px", lineHeight: 1.6, color: "#303b49", fontFamily: "Arial, sans-serif" }}>
@@ -1521,6 +1731,15 @@ export default function QuotesPage() {
                                 • Some hotels may require deposits or collect taxes at the time of check-in, as per their policy.<br />
                                 • These payments are outside the control of Prime Vista Journey.
                             </p>
+                        </section>
+
+                        {/* FOOTER BANNER — Full page dark partner logo image */}
+                        <section data-pdf-section data-pdf-newpage style={{ backgroundColor: "#000", padding: "0" }}>
+                            <img
+                                src="/qend.png"
+                                alt="PrimeVistaJourney Partners Footer"
+                                style={{ display: "block", width: "100%", height: "auto" }}
+                            />
                         </section>
                     </article>
                 </main>
