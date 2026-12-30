@@ -467,12 +467,41 @@ export default function QuotesPage() {
     );
   };
 
-  const downloadPdf = () => {
-    if (!previewRef.current) return;
-    const sections = Array.from(
-      previewRef.current.querySelectorAll<HTMLElement>("[data-pdf-section]"),
-    );
-    if (!sections.length) return;
+
+const downloadPdf = async () => {
+  if (!previewRef.current) {
+    toast.error("Quotation preview is not ready");
+    return;
+  }
+
+  const preview = previewRef.current;
+
+  try {
+    const canvas = await html2canvas(preview, {
+      scale: 3,
+      useCORS: true,
+      allowTaint: false,
+      backgroundColor: "#ffffff",
+      width: preview.scrollWidth,
+      height: preview.scrollHeight,
+      windowWidth: preview.scrollWidth,
+      windowHeight: preview.scrollHeight,
+      onclone: (clonedDocument) => {
+        const cloned = clonedDocument.querySelector<HTMLElement>(
+          ".quotation-preview"
+        );
+
+        if (cloned) {
+          cloned.style.width = "210mm";
+          cloned.style.minWidth = "210mm";
+          cloned.style.maxWidth = "210mm";
+          cloned.style.margin = "0";
+          cloned.style.paddingBottom = "0";
+          cloned.style.boxShadow = "none";
+          cloned.style.overflow = "visible";
+        }
+      },
+    });
 
     const pdf = new jsPDF({
       orientation: "portrait",
@@ -480,70 +509,491 @@ export default function QuotesPage() {
       format: "a4",
       compress: true,
     });
+
     const pageWidth = pdf.internal.pageSize.getWidth();
     const pageHeight = pdf.internal.pageSize.getHeight();
-    const margin = 8;
-    const usableWidth = pageWidth - margin * 2;
-    const usableHeight = pageHeight - margin * 2;
 
-    void (async () => {
-      let pageAdded = false;
-      for (const element of sections) {
-        const canvas = await html2canvas(element, {
-          scale: 2,
-          useCORS: true,
-          allowTaint: false,
-          backgroundColor: "#ffffff",
-          windowWidth: element.scrollWidth,
-        });
-        const sourceChunkHeight =
-          canvas.width > 0
-            ? (usableHeight * canvas.width) / usableWidth
-            : canvas.height;
-        let sourceY = 0;
+    // PDF margins
+    const marginLeft = 10;
+    const marginRight = 10;
+    const marginTop = 4;
+    const marginBottom = 10;
 
-        while (sourceY < canvas.height) {
-          if (pageAdded) pdf.addPage();
-          const chunkHeight = Math.min(
-            sourceChunkHeight,
-            canvas.height - sourceY,
-          );
-          const chunk = document.createElement("canvas");
-          chunk.width = canvas.width;
-          chunk.height = Math.ceil(chunkHeight);
-          const context = chunk.getContext("2d");
-          if (!context) break;
-          context.fillStyle = "#ffffff";
-          context.fillRect(0, 0, chunk.width, chunk.height);
-          context.drawImage(
-            canvas,
-            0,
-            sourceY,
-            canvas.width,
-            chunkHeight,
-            0,
-            0,
-            canvas.width,
-            chunkHeight,
-          );
-          const chunkHeightMm = (chunk.height * usableWidth) / chunk.width;
+    const printableWidth = pageWidth - marginLeft - marginRight;
+    const printableHeight = pageHeight - marginTop - marginBottom;
+
+    // Pixel height corresponding to printable PDF area
+    const sourcePageHeight = Math.floor(
+      (canvas.width * printableHeight) / printableWidth
+    );
+
+    // Find section boundaries
+    const previewRect = preview.getBoundingClientRect();
+    const cssToCanvasScale =
+      canvas.width / previewRect.width;
+
+    const safeBreaks = Array.from(
+      preview.querySelectorAll<HTMLElement>("[data-pdf-section]")
+    )
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+
+        return Math.round(
+          (rect.top - previewRect.top) * cssToCanvasScale
+        );
+      })
+      .filter(
+        (position) =>
+          position > 0 && position < canvas.height
+      )
+      .sort((a, b) => a - b);
+
+    let sourceY = 0;
+    let pageIndex = 0;
+
+    while (sourceY < canvas.height) {
+      const hardEnd = Math.min(
+        sourceY + sourcePageHeight,
+        canvas.height
+      );
+
+      let sourceEnd = hardEnd;
+
+      // Try to finish at a section boundary
+      if (hardEnd < canvas.height) {
+        const earliestGoodBreak =
+          sourceY + Math.floor(sourcePageHeight * 0.65);
+
+        const candidates = safeBreaks.filter(
+          (position) =>
+            position >= earliestGoodBreak &&
+            position <= hardEnd
+        );
+
+        if (candidates.length > 0) {
+          sourceEnd = candidates[candidates.length - 1];
+        }
+      }
+
+      if (sourceEnd <= sourceY) {
+        sourceEnd = hardEnd;
+      }
+
+      const sliceHeight = sourceEnd - sourceY;
+
+      const pageCanvas = document.createElement("canvas");
+      pageCanvas.width = canvas.width;
+      pageCanvas.height = sliceHeight;
+
+      const context = pageCanvas.getContext("2d");
+
+      if (!context) {
+        throw new Error("Unable to prepare PDF page");
+      }
+
+      // White page background
+      context.fillStyle = "#ffffff";
+      context.fillRect(
+        0,
+        0,
+        pageCanvas.width,
+        pageCanvas.height
+      );
+
+      context.drawImage(
+        canvas,
+        0,
+        sourceY,
+        canvas.width,
+        sliceHeight,
+        0,
+        0,
+        pageCanvas.width,
+        pageCanvas.height
+      );
+
+      if (pageIndex > 0) {
+        pdf.addPage();
+      }
+
+      const renderedHeight =
+        (sliceHeight * printableWidth) / canvas.width;
+
+      pdf.addImage(
+        pageCanvas.toDataURL("image/jpeg", 0.95),
+        "JPEG",
+        marginLeft,
+        marginTop,
+        printableWidth,
+        Math.min(renderedHeight, printableHeight),
+        undefined,
+        "FAST"
+      );
+
+      // Continue exactly where the previous page ended
+      sourceY = sourceEnd;
+      pageIndex++;
+    }
+
+    pdf.save(
+      `PVJ-Quotation-${clientName.replace(
+        /[^a-z0-9]+/gi,
+        "-"
+      )}.pdf`
+    );
+
+    toast.success("PDF downloaded successfully");
+  } catch (error) {
+    console.error("PDF generation failed:", error);
+    toast.error("Unable to generate PDF. Please try again.");
+  }
+};
+
+
+  /*
+      // Cover page
+      pdf.setFillColor(237, 85, 49);
+      pdf.rect(0, 0, pageWidth, 18, "F");
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(12);
+      pdf.setTextColor(255, 255, 255);
+      pdf.text("PERFECT ITINERARY FOR YOUR TRIP!", pageWidth / 2, 12, {
+        align: "center",
+      });
+
+      const coverImage = await loadImageForCapture(
+        packageImage || destinationImage,
+      );
+      if (coverImage) {
+        try {
           pdf.addImage(
-            chunk.toDataURL("image/jpeg", 0.92),
+            coverImage,
             "JPEG",
-            margin,
-            margin,
-            usableWidth,
-            chunkHeightMm,
+            0,
+            18,
+            pageWidth,
+            70,
             undefined,
             "FAST",
           );
-          sourceY += chunkHeight;
-          pageAdded = true;
+        } catch {
+          pdf.setFillColor(185, 205, 225);
+          pdf.rect(0, 18, pageWidth, 70, "F");
+        }
+      } else {
+        pdf.setFillColor(185, 205, 225);
+        pdf.rect(0, 18, pageWidth, 70, "F");
+      }
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(34);
+      pdf.setTextColor(255, 255, 255);
+      pdf.text(destination.toUpperCase(), pageWidth / 2, 62, {
+        align: "center",
+      });
+      pdf.setFont("helvetica", "italic");
+      pdf.setFontSize(18);
+      pdf.setTextColor(237, 112, 80);
+      pdf.text("days in", pageWidth / 2, 43, { align: "center" });
+
+      let y = 102;
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(22);
+      setColor("#202b3a");
+      pdf.text(`${clientName}'s ${duration} Days trip to`, margin, y);
+      y += 9;
+      pdf.setFont("helvetica", "bold");
+      pdf.setTextColor(237, 85, 49);
+      pdf.text(destination, margin, y);
+      y += 14;
+
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(42);
+      pdf.setTextColor(143, 158, 178);
+      pdf.text(String(nights), margin, y);
+      pdf.setFontSize(11);
+      pdf.setTextColor(90, 103, 122);
+      pdf.text("Nights in", margin + 20, y - 8);
+      pdf.setFont("helvetica", "bold");
+      pdf.setTextColor(32, 43, 58);
+      pdf.text(destination, margin + 20, y);
+
+      y += 14;
+      const facts = [
+        ["DEPARTURE", formatDate(departureDate)],
+        ["DURATION", `${nights} nights, ${duration} days`],
+        [
+          "TRAVELLERS",
+          `${adults} Adults${children ? `, ${children} Children` : ""}`,
+        ],
+        ["INCLUSIONS", "Land package · Hotel · Flight · Visa"],
+      ];
+      pdf.setDrawColor(216, 224, 234);
+      pdf.setFillColor(255, 255, 255);
+      pdf.roundedRect(margin, y, contentWidth, 46, 3, 3, "FD");
+      facts.forEach(([label, value], index) => {
+        const rowY = y + 10 + index * 9;
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(9);
+        setColor("#59677b");
+        pdf.text(label + ":", margin + 4, rowY);
+        pdf.setFont("helvetica", "normal");
+        pdf.setTextColor(43, 53, 67);
+        pdf.text(value, margin + 55, rowY);
+      });
+
+      y += 54;
+      pdf.setDrawColor(216, 224, 234);
+      pdf.roundedRect(margin, y, contentWidth, 32, 3, 3, "FD");
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(9);
+      setColor("#59677b");
+      pdf.text("Curated by", margin + 4, y + 7);
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(13);
+      setColor("#202b3a");
+      pdf.text(company.name, margin + 4, y + 14);
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(9);
+      setColor("#59677b");
+      pdf.text(`Call: ${company.phone}`, margin + 4, y + 21);
+      pdf.text(`Email: ${company.email}`, margin + 4, y + 27);
+      pdf.text(
+        `Quotation created on ${new Intl.DateTimeFormat("en-IN", {
+          timeZone: "Asia/Kolkata",
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: true,
+        }).format(new Date())}`,
+        margin + contentWidth - 4,
+        y + 27,
+        { align: "right" },
+      );
+
+      // Stays
+      y = addNewPage();
+      y = addSectionTitle("STAYS", y);
+      for (const item of hotels) {
+        if (ensureSpace(42, y))
+          y = addSectionTitle("STAYS (continued)", addNewPage());
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(14);
+        setColor("#202b3a");
+        pdf.text(item.name, margin, y);
+        y += 7;
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(10);
+        setColor("#59677b");
+        pdf.text(`${destination}  ·  ${item.category}`, margin, y);
+        y += 7;
+        pdf.text(
+          `Check-In: ${formatDate(item.checkIn)} | Check-Out: ${formatDate(item.checkOut)}`,
+          margin,
+          y,
+        );
+        y += 8;
+        pdf.setFillColor(248, 250, 252);
+        pdf.roundedRect(margin, y, contentWidth, 34, 3, 3, "FD");
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(11);
+        setColor("#202b3a");
+        pdf.text("Room 1", margin + 4, y + 8);
+        y = addWrappedText(
+          item.room,
+          margin + 4,
+          y + 15,
+          contentWidth - 8,
+          9,
+          4,
+        );
+        y = addWrappedText(
+          `Breakfast: ${item.breakfast ? "Included" : "Not Included"}  ·  Lunch: ${item.lunch ? "Included" : "Not Included"}  ·  Dinner: ${item.dinner ? "Included" : "Not Included"}`,
+          margin + 4,
+          y + 2,
+          contentWidth - 8,
+          9,
+          4,
+        );
+        y += 10;
+      }
+
+      // Flights
+      y = addSectionTitle("FLIGHTS", addNewPage());
+      for (const item of flights) {
+        if (item.image) {
+          try {
+            pdf.addImage(
+              await loadImageForCapture(item.image),
+              "JPEG",
+              margin,
+              y,
+              contentWidth,
+              62,
+              undefined,
+              "FAST",
+            );
+            y += 68;
+          } catch {
+            y = addWrappedText(item.label, margin, y, contentWidth, 11);
+          }
+        } else {
+          y = addWrappedText(item.label, margin, y, contentWidth, 11);
         }
       }
+      pdf.setFillColor(252, 236, 243);
+      pdf.roundedRect(margin, y, contentWidth, 12, 2, 2, "F");
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(9);
+      pdf.setTextColor(184, 93, 118);
+      pdf.text(
+        "Prices are dynamic and can change at any point of time.",
+        margin + 4,
+        y + 8,
+      );
+
+      // Itinerary - one day per A4 page
+      for (const item of itinerary) {
+        y = addSectionTitle("Itinerary", addNewPage());
+        pdf.setFillColor(237, 242, 247);
+        pdf.roundedRect(margin, y, contentWidth, 14, 2, 2, "F");
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(10);
+        setColor("#68778a");
+        pdf.text("DAY", margin + 4, y + 9);
+        pdf.setFillColor(237, 85, 49);
+        pdf.roundedRect(margin + 20, y + 2, 13, 10, 2, 2, "F");
+        pdf.setTextColor(255, 255, 255);
+        pdf.text(String(item.day), margin + 26.5, y + 9, { align: "center" });
+        pdf.setTextColor(90, 103, 122);
+        pdf.text(formatDate(item.date), margin + contentWidth - 4, y + 9, {
+          align: "right",
+        });
+        y += 22;
+
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(15);
+        setColor("#202b3a");
+        const titleLines = pdf.splitTextToSize(item.title, contentWidth);
+        pdf.text(titleLines, margin, y);
+        y += titleLines.length * 7 + 6;
+
+        y = addWrappedText(
+          item.description,
+          margin + 5,
+          y,
+          contentWidth - 5,
+          10,
+          5,
+        );
+        y += 10;
+
+        const mealWidth = (contentWidth - 12) / 3;
+        const meals = [
+          ["Breakfast", item.breakfast],
+          ["Lunch", item.lunch],
+          ["Dinner", item.dinner],
+        ] as const;
+        meals.forEach(([meal, included], index) => {
+          const x = margin + index * (mealWidth + 6);
+          pdf.setFillColor(
+            included ? 232 : 241,
+            included ? 247 : 244,
+            included ? 237 : 247,
+          );
+          pdf.roundedRect(x, y, mealWidth, 12, 2, 2, "F");
+          pdf.setFont("helvetica", "normal");
+          pdf.setFontSize(9);
+          pdf.setTextColor(
+            included ? 39 : 90,
+            included ? 132 : 103,
+            included ? 76 : 122,
+          );
+          pdf.text(
+            `${meal}: ${included ? "Included" : "Not Included"}`,
+            x + mealWidth / 2,
+            y + 8,
+            { align: "center" },
+          );
+        });
+      }
+
+      // Visa, inclusions and exclusions
+      y = addSectionTitle("VISA", addNewPage());
+      y = addWrappedText(`${destination} Visa`, margin, y, contentWidth, 11);
+      y += 8;
+      y = addSectionTitle("Inclusions", y);
+      inclusions.forEach((item) => {
+        pdf.setFillColor(56, 168, 75);
+        pdf.circle(margin + 3, y - 2, 2.6, "F");
+        pdf.setTextColor(255, 255, 255);
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(8);
+        pdf.text("✓", margin + 3, y - 1, { align: "center" });
+        y = addWrappedText(item, margin + 10, y, contentWidth - 10, 9, 4.5);
+        y += 3;
+      });
+      y += 5;
+      y = addSectionTitle("Exclusions", y);
+      exclusions.forEach((item) => {
+        if (ensureSpace(12, y))
+          y = addSectionTitle("Exclusions (continued)", addNewPage());
+        pdf.setFillColor(217, 71, 71);
+        pdf.circle(margin + 3, y - 2, 2.6, "F");
+        pdf.setTextColor(255, 255, 255);
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(8);
+        pdf.text("×", margin + 3, y - 1, { align: "center" });
+        y = addWrappedText(item, margin + 10, y, contentWidth - 10, 9, 4.5);
+        y += 3;
+      });
+
+      // Fare summary
+      y = addSectionTitle("Fare Summary", addNewPage());
+      const fareRows = [
+        [
+          "Travellers",
+          `${travellers} ${travellers === 1 ? "Adult" : "Travellers"}`,
+        ],
+        ["Per Adult", formatMoney(packagePerAdult)],
+        ["Package Total", formatMoney(packageTotal)],
+      ];
+      pdf.setDrawColor(216, 224, 234);
+      pdf.roundedRect(margin, y, contentWidth, 34, 3, 3, "FD");
+      fareRows.forEach(([label, value], index) => {
+        const rowY = y + 9 + index * 8;
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(10);
+        setColor("#202b3a");
+        pdf.text(label + ":", margin + 4, rowY);
+        pdf.setFont("helvetica", "normal");
+        pdf.setTextColor(55, 65, 81);
+        pdf.text(value, margin + contentWidth - 4, rowY, { align: "right" });
+      });
+      y += 42;
+      const flightRows = [
+        ["Travellers", `${travellers} Travellers`],
+        ["Per Adult", formatMoney(flightPerAdult)],
+        ["Flight Total", formatMoney(flightTotal)],
+      ];
+      pdf.roundedRect(margin, y, contentWidth, 34, 3, 3, "FD");
+      flightRows.forEach(([label, value], index) => {
+        const rowY = y + 9 + index * 8;
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(10);
+        setColor("#202b3a");
+        pdf.text(label + ":", margin + 4, rowY);
+        pdf.setFont("helvetica", "normal");
+        pdf.setTextColor(55, 65, 81);
+        pdf.text(value, margin + contentWidth - 4, rowY, { align: "right" });
+      });
+
       pdf.save(`PVJ-Quotation-${clientName.replace(/[^a-z0-9]+/gi, "-")}.pdf`);
     })();
   };
+
+*/
 
   const updateItinerary = (
     index: number,
@@ -1383,3 +1833,6 @@ export default function QuotesPage() {
     </>
   );
 }
+
+
+

@@ -2084,11 +2084,15 @@ a {
 }
 
 .quotation-page {
+.quotation-page {
   display: grid;
   grid-template-columns: minmax(0, 60fr) minmax(0, 40fr);
   gap: 18px;
   align-items: start;
-  height: calc(100vh - 112px);
+  min-height: calc(100vh - 112px);
+  height: auto;
+  padding-bottom: 40px;
+}
 }
 .quotation-editor {
   height: 100%;
@@ -2515,35 +2519,75 @@ a {
 .quotation-cross-list {
   list-style: none;
   padding: 0;
+  margin: 12px 0;
   display: grid;
-  gap: 8px;
+  gap: 9px;
 }
+
 .quotation-check-list li,
 .quotation-cross-list li {
+  position: relative;
+  min-height: 20px;
+  padding-left: 29px;
   font-size: 13px;
+  line-height: 1.55;
+  color: #303b49;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
-.quotation-check-list li:before {
-  content: "✓";
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
+
+/* Font-independent green check icon for reliable PDF rendering. */
+.quotation-check-list li::before,
+.quotation-cross-list li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 1px;
+  width: 19px;
+  height: 19px;
   border-radius: 50%;
-  background: #38a84b;
-  color: #fff;
-  margin-right: 8px;
 }
-.quotation-cross-list li:before {
-  content: "×";
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #d94747;
-  color: #fff;
-  margin-right: 8px;
+.quotation-check-list li::before { background: #249b57; }
+.quotation-check-list li::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  width: 7px;
+  height: 4px;
+  border-left: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  transform: rotate(-45deg);
 }
+
+/* Font-independent red cross icon. */
+.quotation-cross-list li::before { background: #d94747; }
+.quotation-cross-list li::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 4px;
+  width: 9px;
+  height: 9px;
+  background:
+    linear-gradient(45deg, transparent 43%, #fff 44%, #fff 56%, transparent 57%),
+    linear-gradient(-45deg, transparent 43%, #fff 44%, #fff 56%, transparent 57%);
+}
+
+.quotation-itinerary-day,
+.quotation-hotel,
+.quotation-room,
+.quotation-facts,
+.quotation-agent,
+.quotation-fare,
+.quotation-meals,
+.quotation-check-list li,
+.quotation-cross-list li {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.quotation-day-label { break-after: avoid; page-break-after: avoid; }
+.quotation-meals { margin-bottom: 4px; }
 .quotation-fare {
   border: 1px solid #dbe3ec;
   border-radius: 8px;
@@ -2570,3 +2614,6 @@ a {
     max-height: none;
   }
 }
+
+
+
